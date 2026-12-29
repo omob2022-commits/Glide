@@ -21,7 +21,9 @@ jobs:
       - name: Install git for the checkout
         run: pacman -Syu --noconfirm --needed git
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
       - name: Install build and test dependencies
         run: pacman -S --noconfirm --needed base-devel cmake dbus qt6-base qt6-declarative qt6-svg qt6-wayland layer-shell-qt wayland libxkbcommon whisper-cpp ggml curl tar bzip2 ttf-dejavu
