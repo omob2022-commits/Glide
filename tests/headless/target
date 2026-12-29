@@ -1,0 +1,54 @@
+#!/usr/bin/python
+import gi,os,time
+gi.require_version('Gtk','4.0')
+from gi.repository import Gtk, Gdk
+app=Gtk.Application(application_id='local.glide.Target',flags=0)
+def on_activate(app):
+    window=Gtk.ApplicationWindow(application=app,title="Glide test surface")
+    button=Gtk.Button(label="Continue")
+    button.connect("clicked",lambda btn: (print("clicked",flush=True),btn.set_label("Success")))
+    def key(ctrl, val, code, mods):
+        print("key",val,flush=True)
+        if val in (119,65364):
+            print("received",val,time.monotonic(),flush=True)
+        if mods & Gdk.ModifierType.CONTROL_MASK:
+            print("ctrl",Gdk.keyval_name(val),flush=True)
+            return True
+        if val in (65360,65367,65366):
+            if button.has_css_class("suggested-action"):
+                button.remove_css_class("suggested-action")
+            else:
+                button.add_css_class("suggested-action")
+            return True
+        if val==97:
+            button.add_css_class("suggested-action")
+            button.set_label("Appearance")
+    keys=Gtk.EventControllerKey()
+    keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+    keys.connect("key-pressed",key)
+    window.add_controller(keys)
+    wheel=Gtk.EventControllerScroll.new(Gtk.EventControllerScrollFlags.VERTICAL)
+    wheel.connect("scroll",lambda ctrl,x,y: print("scroll",y,flush=True) or True)
+    window.add_controller(wheel)
+    if os.environ.get("GLIDE_TEST_CORNER"):
+        # A distinct, solid button under both the text and its clear control.
+        overlay=Gtk.Overlay()
+        overlay.set_child(button)
+        corner=Gtk.Button()
+        corner.set_halign(Gtk.Align.END)
+        corner.set_valign(Gtk.Align.START)
+        corner.set_margin_top(36)
+        corner.set_margin_end(16)
+        corner.set_size_request(480,150)
+        css=Gtk.CssProvider()
+        corner.add_css_class("corner")
+        css.load_from_data(b"button.corner { background: #18dca4; }")
+        Gtk.StyleContext.add_provider_for_display(window.get_display(),css,Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        corner.connect("clicked",lambda btn: print("corner",flush=True))
+        overlay.add_overlay(corner)
+        window.set_child(overlay)
+    else:
+        window.set_child(button)
+    window.present()
+app.connect("activate",on_activate)
+app.run()

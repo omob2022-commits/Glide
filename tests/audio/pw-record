@@ -1,0 +1,11 @@
+#!/bin/bash
+# Substitute known speech samples for microphone access during testing.
+set -eu
+if [[ "${!#}" = "-" && -n "${GLIDE_TEST_FEED:-}" ]]; then
+  exec python "$(dirname "$(realpath "$0")")/feed.py"
+fi
+if [[ "${!#}" = "-" ]]; then
+  exec ffmpeg -loglevel error -re -i "/usr/share/sounds/alsa/${SAMPLE:-Front_Center}.wav" -af apad -ac 1 -ar 16000 -f s16le -
+fi
+cp /usr/share/sounds/alsa/Front_Center.wav "${!#}"
+exec sleep 10

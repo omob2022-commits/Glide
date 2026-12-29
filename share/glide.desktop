@@ -1,0 +1,21 @@
+[Desktop Entry]
+Type=Application
+Name=Glide
+GenericName=Desktop assistant
+Comment=Control Omarchy with voice or text
+Exec=glide
+Icon=glide
+Terminal=false
+Categories=Utility;Accessibility;
+Keywords=Skydive;Astra;voice;assistant;desktop;
+StartupNotify=false
+StartupWMClass=glide
+Actions=voice;stop;
+
+[Desktop Action voice]
+Name=Start or end live session
+Exec=glide --voice
+
+[Desktop Action stop]
+Name=Stop Glide
+Exec=glide --stop

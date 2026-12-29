@@ -1,0 +1,18 @@
+#!/bin/bash
+# Fetch the pinned whisper.cpp Silero VAD weights separately from the application.
+set -euo pipefail
+dir="$HOME/.local/share/glide"
+mkdir -p "$dir"
+file="$dir/ggml-silero-v6.2.0.bin"
+digest=2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987
+verify() { printf '%s  %s\n' "$digest" "$1" | sha256sum -c --status; }
+if [[ -f "$file" ]] && verify "$file"; then exit 0; fi
+temp=$(mktemp "$dir/.silero-XXXXXXXX")
+trap 'unlink "$temp" 2>/dev/null || true' EXIT
+if [[ -n "${1:-}" ]]; then
+  cp "$1" "$temp"
+else
+  curl -fsSL --max-time 90 "https://huggingface.co/ggml-org/whisper-vad/resolve/main/${file##*/}" -o "$temp"
+fi
+verify "$temp"
+mv "$temp" "$file"

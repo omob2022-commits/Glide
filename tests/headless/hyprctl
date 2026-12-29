@@ -1,0 +1,30 @@
+#!/bin/bash
+case "$*" in
+'-j binds')
+  touch "$XDG_RUNTIME_DIR/checked-bindings"
+  if [[ -f "$XDG_RUNTIME_DIR/new-bindings" ]]; then
+    cat "$XDG_RUNTIME_DIR/new-bindings"
+  else
+    echo '[{"dispatcher":"HL.Dispatcher(exec_cmd)","description":"Calculator","key":"Q","modmask":65},{"description":"Close window","key":"W","modmask":64,"dispatcher":"HL.Dispatcher(close)"}]'
+  fi;;
+'-j activewindow') if [[ -f "$XDG_RUNTIME_DIR/empty" ]]; then echo '{}'; exit; fi
+  name=google-chrome
+  [[ ! -f "$XDG_RUNTIME_DIR/tiktok" ]] || name=chrome-www.tiktok.com__-Default
+  [[ ! -f "$XDG_RUNTIME_DIR/terminal" ]] || name=org.omarchy.agent
+  id=test
+  [[ ! -f "$XDG_RUNTIME_DIR/switched" ]] || id=other
+  printf '{"address":"%s","class":"%s","at":[0,0],"size":[1024,576]}\n' "$id" "$name";;
+'-j monitors') if [[ -f "$XDG_RUNTIME_DIR/locked" ]]; then echo '[{"solitaryBlockedBy":["LOCK"]}]'; exit; fi
+  echo '[{"name":"HEADLESS-1","activeWorkspace":{"name":"5"},"focused":true,"width":1024,"height":576,"x":0,"y":0,"scale":1}]';;
+'-j cursorpos') cat "$XDG_RUNTIME_DIR/position";;
+'dispatch hl.dsp.cursor.move({x=hl.get_cursor_pos().x,y=hl.get_cursor_pos().y})')
+  swaymsg "seat seat0 cursor move 0 0" >/dev/null
+  echo ok;;
+dispatch*)
+  [[ $2 =~ x=([0-9]+),y=([0-9]+) ]] || exit 1
+  x=${BASH_REMATCH[1]} y=${BASH_REMATCH[2]}
+  echo "{\"x\":$x,\"y\":$y}" > "$XDG_RUNTIME_DIR/position"
+  swaymsg "seat seat0 cursor set $x $y" >/dev/null
+  echo ok;;
+*) exit 1;;
+esac

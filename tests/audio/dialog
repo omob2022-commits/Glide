@@ -1,0 +1,25 @@
+#!/usr/bin/python
+"""Feed locally generated phrases to the optional conversation benchmark."""
+from pathlib import Path
+import os
+import time
+
+root = Path(__file__).parent
+start = time.monotonic()
+blocks = 0
+
+
+def play(data):
+    global blocks
+    for i in range(0, len(data), 1024):
+        os.write(1, data[i:i + 1024].ljust(1024, b'\0'))
+        blocks += 1
+        time.sleep(max(0, start + .032 * blocks - time.monotonic()))
+
+
+play(bytes(1024 * 10))
+for i in '012':
+    play((root / (i + '.raw')).read_bytes())
+    play(bytes(1024 * 200))
+while True:
+    play(bytes(1024))

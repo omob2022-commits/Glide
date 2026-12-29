@@ -1,0 +1,39 @@
+#!/bin/bash
+# Pinned upstream CPU releases. An optional second argument supplies a local
+# copy of the matching archive for repeatable/offline installation.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+base=https://github.com/k2-fsa/sherpa-onnx/releases/download
+case "${1:-}" in
+  runtime)
+    [[ $(uname -m) == x86_64 ]] || { echo 'The bundled speech runtime requires x86-64 Linux.' >&2; exit 1; }
+    archive=sherpa-onnx-v2.0.4-linux-x64-shared-no-tts
+    url=$base/v2.0.4/$archive.tar.bz2
+    digest=cfcec5d93bf52bd3d4653fe766a6cf6018ca2986563a4245617b9353c1eb1327
+    dir=$root/build/sherpa-2.0.4
+    files=(include/sherpa-onnx/c-api/c-api.h lib/libsherpa-onnx-c-api.so lib/libonnxruntime.so)
+    ;;
+  model)
+    archive=sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8
+    url=$base/asr-models/$archive.tar.bz2
+    digest=32138e576b4f074155bb3c51f3a7c242c741948b5fce2c6e670cfbf43ccd4775
+    dir=$HOME/.local/share/glide/parakeet-v2-int8
+    files=(encoder.int8.onnx encoder.int8.weights joiner.int8.onnx decoder.int8.onnx tokens.txt ort.config README.md)
+    ;;
+  *) echo "Usage: $0 runtime|model [archive]" >&2; exit 2;;
+esac
+if [[ -f "$dir/.sha256" ]] && (cd "$dir" && sha256sum --check --status .sha256); then exit 0; fi
+mkdir -p "$(dirname "$dir")"
+tmp=$(mktemp -d "$dir.XXXXXXXX")
+trap 'rm -rf -- "$tmp"' EXIT
+file=${2:-"$tmp/source.tar.bz2"}
+if [[ -z ${2:-} ]]; then
+  curl --fail --location --retry 2 --progress-bar "$url" -o "$file"
+fi
+printf '%s  %s\n' "$digest" "$file" | sha256sum -c
+members=()
+for name in "${files[@]}"; do members+=("$archive/$name"); done
+tar -xjf "$file" --no-same-owner -C "$tmp" "${members[@]}"
+(cd "$tmp/$archive" && sha256sum "${files[@]}" >.sha256)
+mkdir -p "$dir"
+cp -R "$tmp/$archive/." "$dir/"

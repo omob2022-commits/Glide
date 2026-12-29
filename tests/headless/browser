@@ -1,0 +1,46 @@
+# Sourced by run --browser after it has created a private Sway desktop.
+# Two local pages in an empty profile. Check Chrome's actual page titles.
+g="${GLIDE_TEST_BINARY:-$OLDPWD/build/glide}"
+echo '<title>First fixture</title>' >first.html
+cat >second.html <<'PAGE'
+<title>Second fixture</title>
+<style>
+body { height: 500vh; animation: play .35s infinite alternate linear }
+@keyframes play { from { background: indigo } to { background: gold } }
+</style>
+<script>
+addEventListener('scroll', () => { document.title = 'Scrolled ' + Math.round(scrollY) })
+</script>
+PAGE
+google-chrome-stable --ozone-platform=wayland --user-data-dir="$PWD/disposable" \
+  --no-first-run --no-default-browser-check --disable-background-networking --disable-sync \
+  --disable-extensions --disable-default-apps --disable-gpu --password-store=basic \
+  "file://$PWD/second.html" "file://$PWD/first.html" >chrome.log 2>&1 & target=$!
+title() { swaymsg -t get_tree | jq -r '..|objects|select(.focused==true)|.name'; }
+expect() {
+  for try in {1..32}; do
+    if [[ $(title) =~ $1 ]]; then title; return; fi
+    sleep .25
+  done
+  title
+  grim failed.png
+  return 1
+}
+expect 'fixture'
+expect 'Second'
+"$g" --voice >glide.log 2>&1 & glide=$!
+sleep 2
+speak() { cp "$OLDPWD/build/dialog/$1.raw" command.raw; }
+speak 4
+expect 'Scrolled [1-9]'
+sleep .5
+speak 3
+expect 'First'
+"$g" --toggle
+sleep .6
+wtype -s 100 'reopen the last tab' -k Return
+expect 'Second|Scrolled'
+test ! -e live-turns
+"$g" --quit
+wait "$glide"
+echo PASS

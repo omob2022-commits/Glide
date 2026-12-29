@@ -1,0 +1,95 @@
+#!/usr/bin/python
+"""Deterministic stdio responder. Never contacts the network."""
+import json,sys,os,time
+if os.environ.get("GLIDE_TEST_FEED"):
+    open(os.environ["XDG_RUNTIME_DIR"]+"/codex-started","w").close()
+def emit(**obj):
+    print(json.dumps(obj),flush=True)
+def event(method,**params):
+    emit(method=method,params=dict(threadId='test',**params))
+count=0
+progress=0
+turns=0
+for l in sys.stdin:
+    pkt=json.loads(l)
+    if 'id' not in pkt:continue
+    i=pkt['id'];m=pkt['method'];p=pkt['params']
+    result={}
+    if m=='account/rateLimits/read':
+        result={'rateLimits':{'primary':dict(usedPercent=5,windowDurationMins=300,resetsAt=1900000000),'secondary':dict(usedPercent=7)}}
+    if m=="turn/start": result={"turn":{"id":"turn"}}
+    if m=='thread/start':
+        assert p['isolatedDynamicTools'] and p['ephemeral'] and not p['environments']
+        turns=0
+        model=p['model']
+        tier=p.get('serviceTier')
+        result=dict(thread=dict(id='test'),model=p['model'],isolatedDynamicTools=True)
+    emit(id=i,result=result)
+    if m=='turn/start':
+        assert p['effort']=='low' and p['input'][1]['url'].startswith("data:image/jpeg")
+        context=json.loads(p["input"][0]["text"])
+        if "conversation" in context:
+            root=os.environ["XDG_RUNTIME_DIR"]
+            turns+=1
+            assert model=='gpt-6.1-terra' and tier=='priority' and turns<=3
+            with open(root+"/thread-turns","a") as out:
+                print(turns,file=out)
+            with open(root+"/live-turns","a") as out:
+                print(context["goal"],context["following"],len(context["conversation"]),file=out)
+            msg="Now choose the second tab." if context["following"] else "Open the panel."
+            if context["goal"] in ("hit the corner button", "hit under the transcript", "hit under the reply"):
+                import base64
+                x,y={"hit the corner button": (936,66), "hit under the transcript": (936,110),
+                     "hit under the reply": (600,155)}[context["goal"]]
+                with open(root+f"/input-{y}.jpg","wb") as image:
+                    image.write(base64.b64decode(p["input"][1]["url"].split(",")[1]))
+                action=dict(action="click",value="",message="Pressing the button",review=False,
+                            x=x,y=y,watch=False,final=True)
+            elif context["goal"]=="slow":
+                event("item/agentMessage/delta",delta='{"action":"click","message":"Obsolete')
+                time.sleep(2)
+                action=dict(action="click",value="",message="Obsolete",review=False,x=512,y=288,watch=False)
+            elif context["goal"] in ("close the youtube tab", "just look"):
+                action=dict(action="close" if context["goal"].startswith("close") else "key",
+                            value="Ctrl+w",message="Close",review=context["goal"]!="just look",x=0,y=0,watch=False)
+            elif context["goal"] in ("moving feed","changed click","changed window"):
+                # Change the test surface after capture but before the decision.
+                import subprocess
+                if not context["previous"]:
+                    subprocess.run(["wtype","-k","Home"],check=True)
+                    if context["goal"]=="changed window":
+                        open(root+"/switched","w").close()
+                    time.sleep(.3)
+                scroll=context["goal"]!="changed click"
+                action=dict(action="done" if context["previous"] else ("scroll" if scroll else "click"),
+                            value="2",message="Feed",review=scroll,x=480,y=332,watch=False)
+            elif context["goal"]=="long sequence":
+                progress+=1
+                action=dict(action="key" if progress<=16 else "done",value=["Home","End","Page_Down"][progress%3],
+                            message="Keep going",review=False,x=0,y=0,watch=False)
+            elif context["goal"]=="stuck":
+                action=dict(action="wait",value="",message="Loading",review=False,x=0,y=0,watch=False)
+            elif context["goal"]=="write in the field":
+                action=dict(action="fill",value="q",message="",review=False,x=512,y=288,watch=False,final=True)
+            elif context["goal"]=="restricted":
+                action=dict(action="click",value="",message="Restricted",review=True,x=512,y=288,watch=False)
+            elif context["goal"]=="click continue":
+                action=dict(action="click" if not context["previous"] else "done",value="",message="Test click",review=False,x=512,y=288,watch=False)
+            else:
+                action=dict(action="done",value="",message=msg,review=False,x=0,y=0,watch=not context["following"])
+            payload=json.dumps(action)
+            for d in [payload[:51],payload[51:]]:
+                event("item/agentMessage/delta",delta=d)
+                time.sleep(.1)
+            event("item/completed",item=dict(type="agentMessage",text=payload))
+            event("turn/completed",turn=dict(status="completed"))
+            continue
+        assert model=="gpt-6.3-astra" and tier is None
+        assert context["desktop"] == (count==0), context
+        count+=1
+        print("Decision",count,file=sys.stderr)
+        with open(os.environ['XDG_RUNTIME_DIR']+'/turns','a') as stream:print(count,file=stream)
+        action=dict(action="click" if count==1 else "done",value="",message="Test click" if count==1 else "Success",review=False,x=512,y=288)
+        event("item/completed",item=dict(type="agentMessage",text=json.dumps(action)))
+        event("thread/tokenUsage/updated",tokenUsage=dict(total=dict(inputTokens=1200,outputTokens=32,cachedInputTokens=0)))
+        event("turn/completed",turn=dict(status="completed"))

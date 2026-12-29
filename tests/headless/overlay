@@ -1,0 +1,47 @@
+# Sourced by run --overlay within an isolated Sway desktop.
+g="${GLIDE_TEST_BINARY:-$OLDPWD/build/glide}"
+GLIDE_TEST_CORNER=1 target >target.log 2>&1 & target=$!
+sleep 1
+"$g" --voice >glide.log 2>&1 & glide=$!
+sleep 1
+ask() {
+  "$g" --toggle
+  sleep .45
+  wtype -s 100 "$1" -k Return
+  sleep 1.1
+}
+button_visible() {
+  # JPEG tolerance around the fixture's green color.
+  local x=936
+  if [[ $2 == 155 ]]; then x=600; fi
+  magick "$1" -format "%[fx:p{$x,$2}.g>.76 && p{$x,$2}.r<.20 && p{$x,$2}.b>.5 && p{$x,$2}.b<.75]" info:
+}
+ask "hit the corner button"
+grim -s 1 restored.png
+for y in 66 110 155; do
+  test "$(button_visible input-66.jpg "$y")" = 1
+  test "$(button_visible restored.png "$y")" = 0
+done
+test "$(grep -c '^corner$' target.log)" = 1
+ask "hit under the transcript"
+test "$(button_visible input-110.jpg 110)" = 1
+test "$(grep -c '^corner$' target.log)" = 2
+ask "hit under the reply"
+test "$(button_visible input-155.jpg 155)" = 1
+test "$(grep -c '^corner$' target.log)" = 3
+hyprctl dispatch 'hl.dsp.cursor.move({x=936,y=66})'
+ask "click here"
+test "$(grep -c '^corner$' target.log)" = 4
+ask "double click here"
+test "$(grep -c '^corner$' target.log)" = 6
+test "$(wc -l <live-turns)" = 3
+# A user's normal click at the same location must still clear Glide.
+swaymsg "seat seat0 cursor press button1" >/dev/null
+swaymsg "seat seat0 cursor release button1" >/dev/null
+sleep .35
+grim -s 1 cleared.png
+test "$(button_visible cleared.png 110)" = 1
+test "$(grep -c '^corner$' target.log)" = 6
+"$g" --quit
+wait "$glide"
+echo PASS

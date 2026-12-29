@@ -1,0 +1,324 @@
+#!/bin/bash
+# Isolate keyboard and pointer input from the real desktop.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+vad="$HOME/.local/share/glide/ggml-silero-v6.2.0.bin"
+model="$HOME/.local/share/glide/parakeet-v2-int8"
+verify="$HOME/.local/share/glide/ggml-base.en.bin"
+[[ -f $verify ]] || verify="$HOME/.local/share/voxtype/models/ggml-base.en.bin"
+export XDG_RUNTIME_DIR="$(mktemp -d)" HOME="$PWD/build/test-home"
+mkdir -p "$HOME/.local/share/glide"
+ln -sfn "$model" "$HOME/.local/share/glide/parakeet-v2-int8"
+ln -sf "$verify" "$HOME/.local/share/glide/ggml-base.en.bin"
+ln -sf "$vad" "$HOME/.local/share/glide/ggml-silero-v6.2.0.bin"
+export XDG_CONFIG_HOME="$XDG_RUNTIME_DIR/config" XDG_STATE_HOME="$XDG_RUNTIME_DIR/state" XDG_CACHE_HOME="$XDG_RUNTIME_DIR/cache"
+trap 'kill ${glide:-} ${target:-} ${compositor:-} 2>/dev/null || true' EXIT
+unset WAYLAND_DISPLAY DISPLAY SWAYSOCK HYPRLAND_INSTANCE_SIGNATURE
+export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/nonexistent GTK_A11Y=none
+export WAYLAND_DISPLAY=wayland-1 QT_QPA_PLATFORM=wayland QT_FORCE_STDERR_LOGGING=1 GDK_BACKEND=wayland GSK_RENDERER=cairo
+export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman QT_QUICK_BACKEND="${GLIDE_TEST_BACKEND:-software}"
+export GLIDE_TEST_FEED=1
+export PATH="$PWD/tests/headless:$PATH"
+cd "$XDG_RUNTIME_DIR"
+echo "Test logs in $XDG_RUNTIME_DIR"
+cat > sway.conf <<CONF
+output HEADLESS-1 mode 1024x576
+default_border none
+seat seat0 fallback true
+bindsym Mod4+Shift+q exec touch "$PWD/opened"
+bindsym Mod4+w exec touch "$PWD/closed"
+bindsym Mod4+comma exec touch "$PWD/comma"
+bindsym Mod4+2 exec touch "$PWD/workspace-2"
+bindsym Mod1+F8 exec touch "$PWD/rebound"
+CONF
+if [[ ${1:-} == --overlay && ${GLIDE_TEST_SCALE:-} == 1.25 ]]; then
+  echo "output HEADLESS-1 mode 1280x720 scale 1.25" >>sway.conf
+fi
+sway -c "$PWD/sway.conf" >sway.log 2>&1 & compositor=$!
+sleep 1.5
+export SWAYSOCK="$(find "$PWD" -name 'sway-ipc*.sock'|head -1)"
+[[ -S "$SWAYSOCK" && -S "$PWD/wayland-1" ]] || { cat sway.log; exit 1; }
+echo '{"x":50,"y":50}' >position
+if [[ ${1:-} == --browser ]]; then
+  source "$OLDPWD/tests/headless/browser"
+  exit
+fi
+if [[ ${1:-} == --overlay ]]; then
+  source "$OLDPWD/tests/headless/overlay"
+  exit
+fi
+target >target.log 2>&1 & target=$!
+mkdir -p helpers
+printf '#!/bin/bash\necho "$@" >>"$XDG_RUNTIME_DIR/commands"\n' >helpers/xdg-open
+chmod +x helpers/xdg-open
+ln -s xdg-open helpers/wpctl
+export PATH="$XDG_RUNTIME_DIR/helpers:$PATH"
+sleep 1.5
+"$OLDPWD/build/glide" --warm >glide.log 2>&1 & glide=$!
+sleep .6
+test ! -e capture-pid
+test ! -e codex-started
+test -e checked-bindings
+"$OLDPWD/build/glide" --toggle
+sleep 1.5
+snap(){ grim "$1.png"; }
+snap idle
+wtype -s 200 "open calculator" -k Return
+sleep 1
+test -e opened
+"$OLDPWD/build/glide" --toggle
+sleep .6
+wtype -s 200 "close window" -k Return
+sleep .7
+test ! -e closed
+wtype -s 200 -M ctrl -s 30 -k Return -s 100
+sleep .8
+test -e closed
+"$OLDPWD/build/glide" --toggle
+sleep .6
+touch empty
+wtype -s 200 "click continue" -k Return
+sleep 1.3
+snap desktop-consent
+[[ ! -e turns ]]
+wtype -s 200 -M ctrl -s 30 -k Return -s 100
+sleep 1.5
+snap review
+test "$(wc -l <turns)" = 1
+wtype -s 200 -M ctrl -s 30 -k Return -s 100
+sleep 2
+mv empty restored
+snap after
+grep -q clicked target.log || { tail -n 6 target.log glide.log; exit 1; }
+sleep 7
+snap window-consent
+test "$(wc -l <turns)" = 1
+wtype -s 200 -M ctrl -s 30 -k Return -s 100
+sleep .8
+snap done
+test "$(wc -l <turns)" = 2
+mv opened calculator-opened
+# Create a spoken name for an existing app launcher using the actual editor.
+wtype -s 200 -M ctrl -M shift -s 50 -k a -s 60
+sleep .6
+snap editor
+swaymsg "seat seat0 cursor set 470 201" >/dev/null
+sleep .35
+snap hovered
+swaymsg "seat seat0 cursor press button1" >/dev/null
+sleep .1
+swaymsg "seat seat0 cursor release button1" >/dev/null
+sleep .3
+snap picked
+wtype -s 200 "maths" -k Return
+sleep .4
+snap aliases
+wtype -s 150 -k Escape
+sleep .5
+wtype -s 200 "open maths" -k Return
+sleep 1
+test -e opened
+if [[ -d "$model" && -f "$vad" ]]; then
+  g="$OLDPWD/build/glide"
+  touch speak
+  "$g" --voice
+  sleep .7
+  snap listening
+  sleep 3.3
+  snap transcript
+  grep -qi 'front.*center.*False 0' live-turns
+  test "$(wc -l <live-turns)" = 1
+  wtype -s 200 a
+  sleep 2.6
+  grep -q "key 97" target.log
+  grep -q "True 1" live-turns
+  snap followed
+  # Only the clear pill accepts clicks. The fixture underneath must not fire.
+  swaymsg "seat seat0 cursor set 936 66" >/dev/null
+  sleep .6
+  snap clear-hint
+  swaymsg "seat seat0 cursor press button1" >/dev/null
+  swaymsg "seat seat0 cursor release button1" >/dev/null
+  sleep .45
+  snap cleared
+  test "$(grep -c clicked target.log)" = 1
+  test "$(wc -l <live-turns)" = 2
+  ! cmp -s followed.png cleared.png
+  "$g" --mute
+  "$g" --toggle
+  sleep .6
+  snap controls
+  wtype -s 200 "click continue" -k Return
+  sleep 2.6
+  snap clicked
+  test "$(grep -c clicked target.log)" = 2
+  test "$(wc -l <turns)" = 2
+  test -z "$(find "$XDG_RUNTIME_DIR" -name speech.wav)"
+  "$g" --mute
+  ask() {
+    "$g" --toggle
+    sleep .45
+    wtype -s 100 "$1" -k Return
+  }
+  ask restricted
+  sleep 1
+  grep -q restricted live-turns
+  test "$(grep -c clicked target.log)" = 2
+  ask stuck
+  sleep 3.5
+  test "$(grep -c stuck live-turns)" = 3
+  ask "long sequence"
+  for i in {1..80}; do
+    [[ "$(grep -c 'long sequence' live-turns)" == 17 ]] && break
+    sleep .25
+  done
+  snap long
+  test "$(grep -cE '^key (65360|65367|65366)$' target.log)" = 16
+  test "$(grep -c 'long sequence' live-turns)" = 17
+  grep -q '^3$' thread-turns
+  sleep .4
+  before=$(wc -l <live-turns)
+  ask "could you close this tab for me?"
+  sleep .5
+  test "$(grep -c '^ctrl w$' target.log)" = 1
+  ask "reopen the last tab"
+  sleep .5
+  grep -q '^ctrl T$' target.log
+  touch terminal
+  ask "paste"
+  sleep .4
+  if grep -q '^ctrl v$' target.log; then exit 1; fi
+  ask "close the tab"
+  sleep .5
+  test "$(grep -c '^ctrl w$' target.log)" = 1
+  mv terminal browser
+  ask "close two tabs"
+  sleep 1
+  test "$(grep -c '^ctrl w$' target.log)" = 3
+  touch tiktok
+  ask "scroll for me"
+  sleep .5
+  grep -q '^key 65364$' target.log
+  mv tiktok page
+  ask "swipe down"
+  sleep .5
+  grep -q '^scroll [1-9]' target.log
+  ask "scroll up"
+  sleep .5
+  grep -q '^scroll -' target.log
+  ask "paste"
+  sleep .4
+  grep -q '^ctrl v$' target.log
+  ask "find on this page text"
+  sleep .5
+  grep -q '^ctrl f$' target.log
+  grep -q '^key 120$' target.log
+  ask "volume up"
+  sleep .4
+  grep -Fxq 'set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+' commands
+  ask "search YouTube for jazz music"
+  sleep .4
+  grep -Fxq 'https://www.youtube.com/results?search_query=jazz%20music' commands
+  # Discover this user's custom label, physical keycode and changed key
+  # inside one Live session. A shortcut question must not press the key.
+  cat >new-bindings <<'JSON'
+[{"description":"Field Notes (Sparrow)","key":"comma","modmask":64,"dispatcher":"exec"},
+ {"description":"Switch to workspace 2","keycode":11,"modmask":64,"dispatcher":"HL.Dispatcher(focus)"}]
+JSON
+  ask "what is my shortcut for Sparrow?"
+  sleep .4
+  test ! -e comma
+  ask "open sparrow"
+  sleep .5
+  test -e comma
+  ask "workspace two"
+  sleep .5
+  test -e workspace-2
+  echo '[{"description":"Field Notes (Sparrow)","key":"F8","modmask":8,"dispatcher":"exec"}]' >new-bindings
+  ask "launch field notes"
+  sleep .5
+  test -e rebound
+  mv new-bindings tried-bindings
+  test "$(wc -l <live-turns)" = "$before"
+  wheels=$(grep -c '^scroll ' target.log)
+  ask "moving feed"
+  sleep 1.8
+  test "$(grep -c '^scroll ' target.log)" -gt "$wheels"
+  wheels=$(grep -c '^scroll ' target.log)
+  ask "changed click"
+  sleep 1.5
+  test "$(grep -c clicked target.log)" = 2
+  ask "changed window"
+  sleep 1.5
+  test -f switched
+  test "$(grep -c '^scroll ' target.log)" = "$wheels"
+  mv switched restored-focus
+  # Optional local eSpeak fixtures exercise actual voice -> action with
+  # the overlay passive. The model must receive no request on either turn.
+  if [[ -f "$OLDPWD/build/dialog/5.raw" ]]; then
+    before=$(wc -l <live-turns)
+    cp "$OLDPWD/build/dialog/3.raw" command.raw
+    sleep 3
+    snap spoken-close
+    test "$(grep -c '^ctrl w$' target.log)" = 4
+    touch tiktok
+    cp "$OLDPWD/build/dialog/4.raw" command.raw
+    sleep 3
+    snap spoken-scroll
+    test "$(grep -c '^key 65364$' target.log)" = 2
+    test "$(wc -l <live-turns)" = "$before"
+    mv tiktok tiktok-done
+  fi
+  sent=$(grep -c '^ctrl w$' target.log)
+  ask "just look"
+  sleep 1
+  test "$(grep -c '^ctrl w$' target.log)" = "$sent"
+  ask "close the youtube tab"
+  sleep 1
+  test "$(grep -c '^ctrl w$' target.log)" = "$((sent+1))"
+  ask slow
+  sleep .6
+  grep -q slow live-turns
+  touch speak
+  sleep 3.7
+  snap interrupted
+  grep -qi "rear.*left" live-turns
+  test "$(grep -c clicked target.log)" = 2
+  ask "write in the field"
+  sleep 1.3
+  test "$(grep -c 'write in the field' live-turns)" = 1
+  test "$(grep -c clicked target.log)" = 3
+  grep -q '^key 113$' target.log
+  before=$(wc -l <live-turns)
+  ask "click here"
+  sleep .5
+  test "$(grep -c clicked target.log)" = 4
+  test "$(wc -l <live-turns)" = "$before"
+  ask slow
+  sleep .6
+  "$g" --stop
+  sleep 2.2
+  test "$(grep -c clicked target.log)" = 4
+  "$g" --voice
+  sleep .7
+  touch locked
+  sleep 1.2
+  if kill -0 "$(cat capture-pid)" 2>/dev/null; then exit 1; fi
+  if [[ -f "$OLDPWD/build/dialog/5.raw" ]]; then
+    mv locked unlocked
+    mv opened custom-launch
+    "$g" --toggle
+    sleep .6
+    cp "$OLDPWD/build/dialog/5.raw" command.raw
+    wtype -M ctrl -s 40 -k m -s 50
+    sleep 2.3
+    wtype -M ctrl -s 40 -k m -s 50
+    sleep 1.6
+    snap bar-voice
+    test -e opened
+  fi
+fi
+"$OLDPWD/build/glide" --quit
+wait "$glide"
+tail -5 glide.log
+echo PASS

@@ -1,0 +1,29 @@
+#!/bin/bash
+# Local install only. Leave desktop key assignments to the user.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+for tool in cmake curl sha256sum hyprctl grim wtype pw-record stdbuf tar bzip2 codex; do
+  if ! command -v "$tool" >/dev/null; then
+    echo "Missing $tool. See GUIDE.md for setup." >&2
+    exit 1
+  fi
+done
+bin/live-model
+bin/speech model
+model="$HOME/.local/share/glide/ggml-base.en.bin"
+if [[ ! -s "$model" && ! -s "$HOME/.local/share/voxtype/models/ggml-base.en.bin" ]]; then
+  tmp=$(mktemp "$model.XXXXXXXX")
+  trap 'unlink "$tmp" 2>/dev/null || true' EXIT
+  curl -fL --retry 2 https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin -o "$tmp"
+  printf '%s  %s\n' a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002 "$tmp" | sha256sum -c
+  mv "$tmp" "$model"
+  trap - EXIT
+fi
+bin/test
+cmake --install build --prefix "$HOME/.local"
+if count=$("$HOME/.local/bin/glide" --shortcuts 2>/dev/null | awk -F '\t' 'NF==2 {n++} END {print n+0}'); then
+  printf 'Glide detected %s usable shortcut entries in this Hyprland session. Press F1 to search.\n' "$count"
+else
+  echo 'Glide will detect your shortcuts when you launch it in Hyprland.'
+fi
+echo 'Glide installed. Read GUIDE.md to assign the shortcuts. Run glide --quit before relaunching after an upgrade.'
