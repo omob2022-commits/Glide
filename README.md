@@ -1,8 +1,8 @@
 ![Glide following a task on screen](docs/live.png)
 
-# Glide 0.7
+# Glide 0.8
 
-[Download v0.7.0](https://github.com/omob2022-commits/Glide/releases/tag/v0.7.0) · [Install Glide](GUIDE.md#1-install) · [Set up global keys](GUIDE.md#2-set-up-global-shortcuts) · [Add spoken shortcuts](GUIDE.md#4-add-your-own-spoken-shortcuts)
+[Download v0.8.0](https://github.com/omob2022-commits/Glide/releases/tag/v0.8.0) · [Install Glide](GUIDE.md#1-install) · [Set up global keys](GUIDE.md#2-set-up-global-shortcuts) · [Add spoken shortcuts](GUIDE.md#4-add-your-own-spoken-shortcuts)
 
 A voice-first desktop assistant for Omarchy and Hyprland. Press **Super + Shift + Z** once to start Live. Talk naturally in English and pause for a reply. Glide streams silent text above your work. Start talking again to interrupt. The purple reply and transcript float over the desktop. Only the **Clear text** button accepts clicks. Say **“clear text on screen”** to hide both bubbles locally while keeping your conversation. The shorter “clear text” and `glide --clear` work too.
 
@@ -10,7 +10,7 @@ A voice-first desktop assistant for Omarchy and Hyprland. Press **Super + Shift 
 
 Glide can see and click controls under its own reply, transcript and **Clear text** button. Name the control or say **“click here”** with the pointer in place. Your own click on **Clear text** still hides the conversation.
 
-## Natural commands and repetition in 0.7.1
+## Natural commands and repetition in 0.8
 
 In Live Control, try **“Would you mind closing the tab for me?”** or **“Take me a little further down the page.”** Glide handles common requests locally. For unfamiliar desktop phrasing, the selected model can identify the operation from the utterance and focused app class in a separate text request. Requests that need the screen can still use visual assistance.
 

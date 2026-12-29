@@ -10,12 +10,10 @@ Glide listens to English speech and shows short replies in purple bubbles over y
 
 Use a current x86-64 Omarchy desktop with Hyprland's Lua configuration and a compatible Codex CLI signed in with ChatGPT. Glide uses GPT-6.1 Terra Fast for Live by default. You can choose GPT-6.3 Astra Fast or standard Astra instead. The optional command bar uses standard Astra. Check your account with `codex login status`. If needed, run `codex login` and choose ChatGPT. Your plan must have access to the model.
 
-If you already have the 0.7.1 source, open its directory and skip to the package installation below. The conversational controls and timed repeats in this guide require 0.7.1.
-
-For the previous public release, download [Glide 0.7.0](https://github.com/omob2022-commits/Glide/releases/download/v0.7.0/glide-0.7.0.tar.gz) and extract it, or clone the release with Git.
+Download [Glide 0.8.0](https://github.com/omob2022-commits/Glide/releases/download/v0.8.0/glide-0.8.0.tar.gz) and extract it, or clone the release with Git.
 
 ```sh
-git clone --branch v0.7.0 --depth 1 https://github.com/omob2022-commits/Glide.git
+git clone --branch v0.8.0 --depth 1 https://github.com/omob2022-commits/Glide.git
 cd Glide
 ```
 

@@ -1,4 +1,4 @@
-# Glide 0.7.1 conversational controls
+# Glide 0.8 conversational controls
 
 The optional `glide_speed --intents` check sent four fixed text examples to the signed-in Terra Fast model. It classified a request to lose the current tab, a request to close the whole browser window and a small scroll correctly. It passed a how-to question back to the normal assistant. These four decisions took 3.12, 2.22, 2.01 and 1.40 seconds respectively. The model received no screen or microphone data and did not operate an app in this check.
 
