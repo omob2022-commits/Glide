@@ -115,7 +115,10 @@ Action Backend::resolve(const QString &command) const {
 }
 
 bool Backend::tryBinding() {
-    const auto found = resolve(goal);
+    auto found = resolve(goal);
+    if (found.name.isEmpty() && control() && !nonCommand(goal) && !spoken.command.isEmpty() &&
+        spoken.command != requestPhrase(goal))
+        found = resolve(spoken.command);
     if (found.name == "lookup") {
         finish(found.message, label(found.value));
         return true;

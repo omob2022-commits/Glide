@@ -454,6 +454,64 @@ private slots:
             QVERIFY2(localAction(text, apps).name.isEmpty(), text);
         }
     }
+    void conversationalRequests() {
+        for (auto text :
+             {"Would you mind closing the tab for me?", "Ditch this tab.",
+              "Hey Glide, could you just get rid of the current tab please?", "Close out of the tab I'm on."})
+            QCOMPARE(SpokenRequest::parse(text).direct().value, "Ctrl+w");
+        for (auto text : {"Shut this window down", "Would you mind closing the app?",
+                          "I need you to exit out of this application."})
+            QCOMPARE(SpokenRequest::parse(text).direct().name, "close");
+        QCOMPARE(SpokenRequest::parse("A little farther down the page would be great").needsIntent(), true);
+        QCOMPARE(SpokenRequest::parse("Nudge this page up a little").direct().value, "-1");
+        QCOMPARE(SpokenRequest::parse("Take me a bit further down the page.").direct().value, "1");
+        QCOMPARE(SpokenRequest::parse("Could you move down the feed?").direct().value, "3");
+        for (auto text : {"Don't close this window", "How do I close this tab?", "Type close the tab five times",
+                          "I said do not scroll", "Read this: close this window", "Tell me how to scroll",
+                          "Never ditch this tab", "What if I scroll five times?"}) {
+            const auto request = SpokenRequest::parse(text);
+            QVERIFY2(!request.scheduled && !request.needsIntent() && request.direct().name.isEmpty(), text);
+        }
+        QVERIFY(intentAction("Super+w").name.isEmpty());
+        QVERIFY(intentAction("type anything").name.isEmpty());
+        QVERIFY(!canRepeat(intentAction("close_window")));
+        QVERIFY(!canRepeat(intentAction("close_tab")));
+        QVERIFY(canRepeat(intentAction("next_video")));
+        for (const auto &name : intentNames())
+            QVERIFY2(name == "screen" || name == "clarify" || !intentAction(name).name.isEmpty(), qPrintable(name));
+    }
+    void requestedRepetitions() {
+        for (auto text : {"Scroll down once every second for five seconds.",
+                          "scroll down every 1 second for 5 seconds", "Scroll down five times once a second.",
+                          "scroll down 5 times, one second apart", "Every second for five seconds, scroll down.",
+                          "Can you scroll down once per second for the next five seconds?"}) {
+            const auto request = SpokenRequest::parse(text);
+            QVERIFY2(request.scheduled && !request.invalid, text);
+            QCOMPARE(request.count, 5);
+            QCOMPARE(request.intervalMs, 1000);
+            QCOMPARE(request.direct().value, "3");
+        }
+        auto half = SpokenRequest::parse("click here every 500 ms for three seconds");
+        QCOMPARE(half.count, 6);
+        QCOMPARE(half.intervalMs, 500);
+        QCOMPARE(half.direct().name, "pointer");
+        QCOMPARE(SpokenRequest::parse("swipe down 5x").count, 5);
+        QCOMPARE(SpokenRequest::parse("press tab twenty-one times").count, 21);
+        QCOMPARE(SpokenRequest::parse("scroll up five times").direct().value, "-3");
+        QCOMPARE(SpokenRequest::parse("next video five times").direct().value, "Down");
+        QCOMPARE(SpokenRequest::parse("click the bell five times").command, "click the bell");
+        QCOMPARE(SpokenRequest::parse("Give me five clicks here").count, 5);
+        QCOMPARE(SpokenRequest::parse("Give me five clicks here").direct().name, "pointer");
+        QCOMPARE(SpokenRequest::parse("Hit the down arrow five times").direct().value, "Down");
+        for (auto text : {"again", "do it 5 more times", "repeat that twice", "five more times",
+                          "do that once every second for five seconds"})
+            QVERIFY2(SpokenRequest::parse(text).again, text);
+        for (auto text : {"scroll down zero times", "scroll down 9999 times", "scroll down every second",
+                          "click here every 0 seconds for 5 seconds", "click here twice five times"})
+            QVERIFY2(SpokenRequest::parse(text).invalid, text);
+        for (auto text : {"type five times", "Google five times", "find on this page 5 times", "wait a second"})
+            QVERIFY2(!SpokenRequest::parse(text).scheduled, text);
+    }
     void directControl() {
         QCOMPARE(liveShortcut("click here").value, "click");
         QCOMPARE(liveShortcut("right-click where my mouse is").value, "right");

@@ -26,6 +26,20 @@ for l in sys.stdin:
         result=dict(thread=dict(id='test'),model=p['model'],isolatedDynamicTools=True)
     emit(id=i,result=result)
     if m=='turn/start':
+        if "intent" in p.get("outputSchema",{}).get("properties",{}):
+            assert len(p["input"])==1 and p["input"][0]["type"]=="text" and turns==0
+            request=json.loads(p["input"][0]["text"])
+            assert set(request)=={"utterance","appClass"}
+            utterance=request["utterance"]
+            with open(os.environ["XDG_RUNTIME_DIR"]+"/intents","a") as out: print(utterance,file=out)
+            intent={"this window has served its purpose please put it away":"close_window",
+                    "let me see the rest of this feed five times":"scroll_down",
+                    "make it disappear":"close_tab",
+                    "lose the tab":"close_tab"}.get(utterance,"screen")
+            assert intent in p["outputSchema"]["properties"]["intent"]["enum"]
+            event("item/completed",item=dict(type="agentMessage",text=json.dumps(dict(intent=intent))))
+            event("turn/completed",turn=dict(status="completed"))
+            continue
         assert p['effort']=='low' and p['input'][1]['url'].startswith("data:image/jpeg")
         context=json.loads(p["input"][0]["text"])
         if "conversation" in context:
@@ -45,6 +59,11 @@ for l in sys.stdin:
                     image.write(base64.b64decode(p["input"][1]["url"].split(",")[1]))
                 action=dict(action="click",value="",message="Pressing the button",review=False,
                             x=x,y=y,watch=False,final=True)
+            elif context["goal"]=="hit the green button five times":
+                assert context["repeat"]["count"]==5
+                action=dict(action="click",value="",message="",review=False,x=512,y=288,watch=False,final=False)
+            elif context["goal"]=="make it disappear":
+                action=dict(action="close",value="",message="",review=False,x=0,y=0,watch=False,final=True)
             elif context["goal"]=="slow":
                 event("item/agentMessage/delta",delta='{"action":"click","message":"Obsolete')
                 time.sleep(2)

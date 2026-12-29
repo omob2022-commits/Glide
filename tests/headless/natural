@@ -1,0 +1,102 @@
+# Sourced inside the disposable Sway session. The fake model can only
+# classify text or return fixture coordinates. Events go to a real GTK app.
+g="${GLIDE_TEST_BINARY:-$OLDPWD/build/glide}"
+target >target.log 2>&1 & target=$!
+sleep 1
+"$g" --voice >glide.log 2>&1 & glide=$!
+sleep 1.2
+ask() {
+  "$g" --toggle
+  sleep .45
+  wtype -s 100 "$1" -k Return
+}
+count() { grep -c "$1" target.log || true; }
+ask "could you just take me a little further down the page please"
+sleep .6
+test "$(count '^scroll ')" = 1
+ask "do that once every second for five seconds"
+sleep 4.6
+python - <<'PY'
+ticks=[float(row.split()[-1]) for row in open("target.log") if row.startswith("scroll ")]
+assert len(ticks)==6, ticks
+gaps=[round(b-a,3) for a,b in zip(ticks[1:],ticks[2:])]
+print("Timed scroll intervals in seconds",gaps)
+assert all(.80<gap<1.20 for gap in gaps)
+PY
+ask "swipe up five times"
+sleep 1.6
+test "$(count '^scroll -')" = 5
+ask "would you mind closing the tab for me"
+sleep .7
+test "$(count '^ctrl w$')" = 1
+test ! -e intents
+test ! -e live-turns
+ask "this window has served its purpose please put it away"
+sleep .7
+test -e closed
+ask "lose the tab"
+sleep .7
+test "$(count '^ctrl w$')" = 2
+ask "let me see the rest of this feed five times"
+sleep 1.8
+test "$(count '^scroll ')" = 16
+test "$(wc -l <intents)" = 3
+test ! -e live-turns
+ask "let me see the rest of this feed twice"
+sleep 1
+test "$(count '^scroll ')" = 18
+test "$(wc -l <intents)" = 3
+# A remembered input must stay in the same app window, even when both
+# windows have identical geometry and the same application class.
+touch switched
+ask "do that five more times"
+sleep 1.6
+test "$(count '^scroll ')" = 18
+test "$(wc -l <intents)" = 3
+mv switched previous-target
+ask "make it disappear"
+sleep 1
+test "$(count '^ctrl w$')" = 3
+test "$(wc -l <intents)" = 4
+ask "hit the green button five times"
+sleep 2.6
+test "$(count '^clicked')" = 5
+test "$(grep -c 'hit the green' live-turns)" = 1
+ask "scroll once a second for five seconds"
+sleep .5
+touch switched
+sleep 1.2
+test "$(count '^scroll ')" = 19
+mv switched switched-back
+ask "scroll down once per second for five seconds"
+sleep .5
+"$g" --interrupt
+sleep 1.3
+test "$(count '^scroll ')" = 20
+ask "close this tab five times"
+sleep 1.8
+test "$(count '^ctrl w$')" = 8
+ask "do it again"
+sleep .6
+test "$(count '^ctrl w$')" = 8
+if [[ -f "$OLDPWD/build/dialog/7.raw" ]]; then
+  # Speech fixtures exercise the actual Silero/Parakeet path as well.
+  cp "$OLDPWD/build/dialog/6.raw" command.raw
+  sleep 5.6
+  test "$(count '^scroll ')" = 25
+  cp "$OLDPWD/build/dialog/7.raw" command.raw
+  sleep 8.8
+  test "$(count '^scroll ')" = 30
+  test "$(wc -l <intents)" = 4
+  python - <<'PY'
+ticks=[float(row.split()[-1]) for row in open("target.log") if row.startswith("scroll ")]
+end=[float(row) for row in open("voice-timing")]
+gaps=[round(b-a,3) for a,b in zip(ticks[-5:],ticks[-4:])]
+print("Speech to first input in seconds",round(ticks[-10]-end[-2],3), round(ticks[-5]-end[-1],3))
+print("Spoken follow-up intervals in seconds",gaps)
+assert all(.80<gap<1.20 for gap in gaps)
+PY
+fi
+"$g" --quit
+wait "$glide"
+echo PASS

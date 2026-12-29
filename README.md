@@ -10,6 +10,12 @@ A voice-first desktop assistant for Omarchy and Hyprland. Press **Super + Shift 
 
 Glide can see and click controls under its own reply, transcript and **Clear text** button. Name the control or say **“click here”** with the pointer in place. Your own click on **Clear text** still hides the conversation.
 
+## Natural commands and repetition in 0.7.1
+
+In Live Control, try **“Would you mind closing the tab for me?”** or **“Take me a little further down the page.”** Glide handles common requests locally. For unfamiliar desktop phrasing, the selected model can identify the operation from the utterance and focused app class in a separate text request. Requests that need the screen can still use visual assistance.
+
+Say **“Scroll down five times”** or **“Do that once every second for five seconds.”** Glide schedules the inputs locally, shows progress and checks the target window each time. Start speaking to interrupt. See the [repeat controls and limits](GUIDE.md#repeating-an-action).
+
 ## Your desktop shortcuts
 
 Glide reads the signed-in user's active Hyprland keybindings on startup, when you open **F1** and before handling a desktop request. The installer reports the number detected when a Hyprland session is available. There is no personal shortcut file to copy between machines.
@@ -131,6 +137,8 @@ pip install --target build/test-voice --no-deps espeakng-loader==0.2.4
 tests/audio/prepare-dialog  # generate test audio with ffmpeg and local eSpeak
 tests/headless/run  # includes spoken browser commands and command bar capture after preparation
 tests/headless/run --overlay  # requires ImageMagick to check pixels behind the bubbles
+tests/headless/run --natural  # timed actions, speech fixtures, cancellation and target changes
+build/glide_speed --intents  # optional online test with four fixed text requests
 GLIDE_TEST_SCALE=1.25 GLIDE_TEST_BACKEND=rhi tests/headless/run --overlay
 tests/headless/run --browser  # real google-chrome-stable and jq, throwaway profile, two local pages
 PATH="$PWD/build/dialog:$PATH" build/glide_dialog --warm  # three connected questions via Terra Fast

@@ -1,3 +1,11 @@
+# Glide 0.7.1 conversational controls
+
+The optional `glide_speed --intents` check sent four fixed text examples to the signed-in Terra Fast model. It classified a request to lose the current tab, a request to close the whole browser window and a small scroll correctly. It passed a how-to question back to the normal assistant. These four decisions took 3.12, 2.22, 2.01 and 1.40 seconds respectively. The model received no screen or microphone data and did not operate an app in this check.
+
+In the isolated Wayland test of the installed build, synthetic speech went through Silero and Parakeet into a GTK test window. “Could you just scroll down five times please?” sent five scrolls. “Do that once every second for five seconds” sent five more. Glide sent the first input 0.656 and 0.685 seconds after the last audible block of each request, respectively. The four intervals in the second sequence measured 1.015, 0.997, 0.997 and 1.001 seconds. Both utterances were resolved locally. Personal speech, background noise and performance on other hardware may differ.
+
+The desktop integration tests use a simulated model to check the boundary between intent selection and real input. They cover direct, text-only and screen-based actions, cancellation, focus changes and the existing guard against accidental loops. These tests do not establish general speech or language accuracy.
+
 # Glide 0.7 overlay verification
 
 The overlay test places a green GTK button beneath **Clear text**, the transcript and the purple reply. It inspects the JPEG delivered to a local test responder and checks that the restored overlay covers those coordinates again. It counts button presses for three targeted clicks, “click here” and “double click here”. A final ordinary click on **Clear text** must hide the bubbles without pressing the button a seventh time.

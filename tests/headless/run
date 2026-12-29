@@ -47,6 +47,10 @@ if [[ ${1:-} == --overlay ]]; then
   source "$OLDPWD/tests/headless/overlay"
   exit
 fi
+if [[ ${1:-} == --natural ]]; then
+  source "$OLDPWD/tests/headless/natural"
+  exit
+fi
 target >target.log 2>&1 & target=$!
 mkdir -p helpers
 printf '#!/bin/bash\necho "$@" >>"$XDG_RUNTIME_DIR/commands"\n' >helpers/xdg-open

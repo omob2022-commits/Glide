@@ -10,7 +10,9 @@ Glide listens to English speech and shows short replies in purple bubbles over y
 
 Use a current x86-64 Omarchy desktop with Hyprland's Lua configuration and a compatible Codex CLI signed in with ChatGPT. Glide uses GPT-6.1 Terra Fast for Live by default. You can choose GPT-6.3 Astra Fast or standard Astra instead. The optional command bar uses standard Astra. Check your account with `codex login status`. If needed, run `codex login` and choose ChatGPT. Your plan must have access to the model.
 
-Download [Glide 0.7.0](https://github.com/omob2022-commits/Glide/releases/download/v0.7.0/glide-0.7.0.tar.gz) and extract it, or clone the release with Git.
+If you already have the 0.7.1 source, open its directory and skip to the package installation below. The conversational controls and timed repeats in this guide require 0.7.1.
+
+For the previous public release, download [Glide 0.7.0](https://github.com/omob2022-commits/Glide/releases/download/v0.7.0/glide-0.7.0.tar.gz) and extract it, or clone the release with Git.
 
 ```sh
 git clone --branch v0.7.0 --depth 1 https://github.com/omob2022-commits/Glide.git
@@ -90,6 +92,25 @@ In **Live Control**, focus the browser and try these phrases. They work by voice
 **Closing the last tab can close the window.** With a count, Glide stops if focus leaves the original window. Recovery depends on the browser. An app may intercept shortcuts or ask about unsaved work. Glide does not dismiss those prompts. For scrollable panels, leave the pointer over the panel you want to scroll. If the pointer is outside the app, Glide moves it to the center.
 
 A playing video does not stop a scroll. A switch to another window still stops pending input. In **Guide**, **Chat** or with sharing paused, Glide will not operate the desktop. Outside Live, the command bar keeps its own review settings.
+
+### Repeating an action
+
+Live Control accepts counts and timing by voice or in the Live controls. Try “Could you scroll down five times?” and then “Do that once every second for five seconds.” The second request sends five more scrolls, starting immediately. “Sent 3 of 5” means Glide dispatched three inputs. An app can ignore an input or react to it in its own way.
+
+| Say this | Result |
+| --- | --- |
+| “Would you mind closing the tab for me?” | Close the active browser tab |
+| “Shut this window down” | Use the focused window’s close binding |
+| “Take me a little further down the page” | Scroll down a small amount |
+| “Hit the down arrow five times” | Send five separate key presses |
+| “Click here every 500 milliseconds for three seconds” | Send six clicks at the pointer |
+| “Do that twice” | Repeat the last eligible input twice in the same window |
+
+Glide remembers a repeatable action for up to a minute within the session. Keep the same window focused and the pointer still for clicks. Starting a new utterance, pausing sharing or opening controls cancels pending inputs. Press **Super + Alt + Esc** to end Live. A change of window or lock screen also stops a sequence.
+
+Counts apply to a single operation. They work with scrolling, common navigation keys, clicks, zoom and volume steps. Glide accepts 1–100 repetitions with intervals of 0.1–60 seconds over at most ten minutes. Timing is approximate. Use an explicit count for closing up to five tabs. Glide never replays a close with “again” and won't close a series of windows.
+
+Glide can ask the selected model to interpret unfamiliar phrasing using the latest request and app class. This request has no screenshot or previous conversation. If the task needs visual context, normal screen sharing applies. An uncertain target may need clarification.
 
 ### More immediate commands
 

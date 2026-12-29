@@ -40,7 +40,12 @@ expect 'First'
 sleep .6
 wtype -s 100 'reopen the last tab' -k Return
 expect 'Second|Scrolled'
+"$g" --toggle
+sleep .6
+wtype -s 100 "would you mind closing the tab for me" -k Return
+expect 'First'
 test ! -e live-turns
+test ! -e intents
 "$g" --quit
 wait "$glide"
 echo PASS

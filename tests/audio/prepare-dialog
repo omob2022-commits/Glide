@@ -27,7 +27,8 @@ lib.espeak_SetVoiceByName(b'en-us')
 lib.espeak_SetParameter(1, 155, 0)
 for i, msg in enumerate([b"Name two planets. Give me a short answer.", b"Which one is bigger?",
                          b"What about the second one?", b"Close this tab.", b"Scroll for me.",
-                         b"Open calculator."]):
+                         b"Open calculator.", b"Could you just scroll down five times please?",
+                         b"Do that once every second for five seconds."]):
     pcm = bytearray()
     lib.espeak_Synth(msg, len(msg) + 1, 0, 1, 0, 1, None, None)
     lib.espeak_Synchronize()

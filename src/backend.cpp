@@ -149,6 +149,7 @@ void Backend::setOption(QString key, QVariant value) {
     if (key == "scope" && value.toInt() > 1)
         return;
     if ((key == "scope" || key == "liveMode") && prefs[key] != value) {
+        rememberedAt.invalidate();
         planner.forget();
         conversation = {};
     }
@@ -251,6 +252,11 @@ void Backend::resetTurn() {
     shared.clear();
     target.clear();
     goal.clear();
+    spoken = {};
+    intentStage = IntentStage::Fresh;
+    completedInputs = 0;
+    groupSize = 1;
+    cadence.invalidate();
     action = {};
     local = false;
     following = false;
@@ -269,6 +275,8 @@ void Backend::interrupt() {
         emit dictated(draft);
 }
 void Backend::stop() {
+    rememberedAt.invalidate();
+    rememberedPhrase.clear();
     listener.stop();
     if (live) {
         cleared = live = panel = muted = paused = false;
@@ -340,15 +348,39 @@ void Backend::transcribe(QByteArray pcm) {
 }
 
 bool Backend::startNavigation() {
-    action = liveNavigation(goal);
-    if (live && action.name.isEmpty())
-        action = liveShortcut(goal);
-    if (action.name.isEmpty())
+    if (live && spoken.again) {
+        if (!rememberedAt.isValid() || rememberedAt.elapsed() > 60000) {
+            finish(tr("What would you like me to repeat?"));
+            return true;
+        }
+        startDirect(remembered);
+        return true;
+    }
+    // Keep literal payloads untouched, even when the words look like commands.
+    auto input = live ? liveShortcut(goal) : liveNavigation(goal);
+    if (live && input.name.isEmpty())
+        input = spoken.direct();
+    if (input.name.isEmpty())
         return false;
+    startDirect(input);
+    return true;
+}
+void Backend::startDirect(Action input, bool checked) {
     // Local navigation targets the active window, even without an image.
+    action = input;
     local = true;
     foreground(
         [this] {
+            if (spoken.again &&
+                (target != rememberedTarget || targetPid != rememberedPid || app != rememberedApp)) {
+                rememberedAt.invalidate();
+                finish(tr("The previous action was in another window."));
+                return;
+            }
+            if (action.name == "close" && action.chord(apps).isEmpty()) {
+                finish(tr("No close-window shortcut is configured."));
+                return;
+            }
             if (action.name == "scroll" && app.contains("tiktok.com", Qt::CaseInsensitive))
                 action = {"key", action.value.toInt() < 0 ? "Up" : "Down", {}, {}, false, action.repetitions};
             const bool browserKey =
@@ -364,14 +396,17 @@ bool Backend::startNavigation() {
             }
             if (action.name == "pointer") {
                 cursor([this](QPoint pos) {
+                    if (spoken.again && (pos - rememberedCursor).manhattanLength() > 5) {
+                        finish(tr("Pointer moved. Stopped."));
+                        return;
+                    }
                     initialCursor = pos;
                     propose();
                 });
             } else
                 propose();
         },
-        frame.isNull());
-    return true;
+        !checked && frame.isNull());
 }
 
 void Backend::submit(QString text) {
@@ -639,8 +674,12 @@ void Backend::send() {
         if (live) {
             context["conversation"] =
                 history.isEmpty() || !planner.continuing(false, scope) ? conversation : QJsonArray{};
-            context["guide"] = !control() || following;
+            context["guide"] = !control() || following || nonCommand(goal);
             context["following"] = following;
+            if (spoken.scheduled) {
+                context["repeat"] = QJsonObject{
+                    {"count", spoken.count}, {"intervalMs", spoken.intervalMs}, {"operation", spoken.command}};
+            }
         }
         steps++;
         request.start();
@@ -651,10 +690,18 @@ void Backend::send() {
 void Backend::plan(QJsonObject obj) {
     if (phase != "thinking")
         return;
+    if (live && (intentStage == IntentStage::Reading || intentStage == IntentStage::CheckingClose)) {
+        intentResult(obj["intent"].toString());
+        return;
+    }
     action = Action::parse(obj);
     lastInput = live && obj["final"].toBool() && action.name != "wait";
     if (live && action.name == "done") {
         liveResult(obj);
+        return;
+    }
+    if (live && nonCommand(goal)) {
+        finish(tr("Which control do you mean?"));
         return;
     }
     if (live && (following || !control() || frame.isNull())) {
@@ -676,8 +723,10 @@ void Backend::plan(QJsonObject obj) {
         } else if (action.name == "close" && requestsWindowClose(goal, app)) {
             action.review = false;
         } else {
-            finish(action.name == "close" ? tr("Say “close this window” to close the focused app.")
-                                          : tr("Focus a browser to close a tab."));
+            if (intentStage == IntentStage::Fresh && history.isEmpty() && !nonCommand(goal))
+                interpretIntent(true);
+            else
+                finish(tr("Which tab or window do you mean?"));
             return;
         }
     }
@@ -760,15 +809,24 @@ void Backend::approve() {
         execute();
 }
 void Backend::execute() {
+    const bool countedTabs = action.name == "key" && action.value == "Ctrl+w" && browserWindow(app) &&
+                             spoken.count <= 5 && action.repetitions == 1 &&
+                             spoken.command.contains(QRegularExpression("\\btabs?\\b"));
+    if (live && spoken.count > 1 && !canRepeat(action) && !countedTabs) {
+        finish(tr("I can repeat navigation, clicks and volume changes. Which one did you mean?"));
+        return;
+    }
+    if (!completedInputs)
+        groupSize = action.repetitions;
     preview.clear();
     set("acting", action.message.isEmpty() ? action.describe(apps) : action.message, action.describe(apps));
-    if (live && !local && !action.message.isEmpty()) {
+    if (live && !local && !action.message.isEmpty() && !completedInputs) {
         reply = action.message;
         emit changed();
     }
     auto perform = [this] {
         foreground([this] {
-            if (local || (live && action.navigation())) {
+            if (local || (live && (action.navigation() || (completedInputs && action.name == "key")))) {
                 inject();
                 return;
             }
@@ -927,14 +985,9 @@ void Backend::movePointer(QPoint from, QPoint to, int step, int count) {
         });
 }
 void Backend::next() {
+    if (continueSequence())
+        return;
     if (local) {
-        if (action.repetitions > 1) {
-            // Each input must still target the same window. A new utterance
-            // invalidates this timer, including all remaining clicks or keys.
-            --action.repetitions;
-            later(action.name == "pointer" ? 65 : 250, [this] { foreground([this] { inject(); }); });
-            return;
-        }
         QString shortcut = action.describe(apps);
         if (live && action.name == "scroll")
             finish(action.value.toInt() < 0 ? tr("Scrolled up") : tr("Scrolled down"));

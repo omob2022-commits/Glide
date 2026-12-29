@@ -195,6 +195,7 @@ void Backend::mute() {
     if (!live)
         return;
     muted = !muted;
+    rememberedAt.invalidate();
     cleared = false;
     cancelTurn();
     if (muted)
@@ -206,6 +207,7 @@ void Backend::pauseSharing() {
     if (!live)
         return;
     paused = !paused;
+    rememberedAt.invalidate();
     cancelTurn();
     planner.forget();
     conversation = {};
@@ -284,11 +286,25 @@ void Backend::liveText(QString text) {
     }
     goal = transcript;
     steps = 0;
+    if (control()) {
+        spoken = SpokenRequest::parse(goal);
+        // Reuse a successful interpretation with new timing. startDirect
+        // still checks that this is the original window.
+        if (rememberedAt.isValid() && rememberedAt.elapsed() <= 60000 && !rememberedPhrase.isEmpty() &&
+            spoken.command == rememberedPhrase)
+            spoken.again = true;
+        if (!spoken.again)
+            rememberedAt.invalidate();
+        if (spoken.invalid) {
+            finish(tr("How many times and how far apart? Try “five times, one second apart”."));
+            return;
+        }
+    }
     if (control() || bindingQuestion(goal)) {
         set("starting");
         run("hyprctl", {"-j", "binds"}, [this](QByteArray bytes) {
             readBindings(QJsonDocument::fromJson(bytes).array());
-            if (tryBinding() || (control() && startNavigation()))
+            if ((!spoken.scheduled && !spoken.again && tryBinding()) || (control() && startNavigation()))
                 return;
             liveAsk();
         });
@@ -315,6 +331,10 @@ void Backend::liveAsk() {
         return;
     }
     set("seeing");
+    if (control() && !following && history.isEmpty() && intentStage == IntentStage::Fresh && spoken.needsIntent()) {
+        foreground([this] { interpretIntent(false); }, frame.isNull());
+        return;
+    }
     if (history.isEmpty() && !frame.isNull()) {
         foreground([this] { send(); });
         return;
@@ -367,6 +387,118 @@ void Backend::liveResult(const QJsonObject &answer) {
         later(500, [this] { watch(); });
     } else
         finish(reply);
+}
+
+void Backend::interpretIntent(bool verifyClose) {
+    if (!verifyClose && desktop) {
+        intentStage = IntentStage::Visual;
+        liveAsk();
+        return;
+    }
+    if (!control() || following || desktop || nonCommand(goal)) {
+        finish(tr("Which tab or window do you mean?"));
+        return;
+    }
+    intentStage = verifyClose ? IntentStage::CheckingClose : IntentStage::Reading;
+    set("thinking");
+    planner.interpret(goal, app);
+}
+
+void Backend::intentResult(const QString &name) {
+    const bool verify = intentStage == IntentStage::CheckingClose;
+    intentStage = IntentStage::Visual;
+    if (!control() || following || desktop || nonCommand(goal)) {
+        finish(tr("Desktop actions need Live Control and screen sharing."));
+        return;
+    }
+    if (name == "screen" && !verify) {
+        // Resolve a visual reference on the original window. Only this path
+        // gets a screenshot, and there is no second classification attempt.
+        foreground([this] {
+            capture([this](QImage image) {
+                frame = image;
+                liveAsk();
+            });
+        });
+        return;
+    }
+    const Action input = intentAction(name);
+    if (input.name.isEmpty() || (verify && name != "close_window" && name != "close_tab")) {
+        finish(verify ? tr("Which tab or window do you mean?") : tr("Which control do you mean?"));
+        return;
+    }
+    startDirect(input, true);
+}
+
+void Backend::rememberInput() {
+    if (!canRepeat(action))
+        return;
+    remembered = action;
+    if (!spoken.again)
+        rememberedPhrase = local && intentStage == IntentStage::Visual ? spoken.command : QString();
+    remembered.repetitions = groupSize;
+    remembered.message.clear();
+    rememberedTarget = target;
+    rememberedPid = targetPid;
+    rememberedApp = app;
+    if (action.name == "click") {
+        remembered = {"pointer", "click", {}, {}, false};
+        rememberedCursor = bounds.topLeft() + QPoint(action.pos.x() * bounds.width() / frame.width(),
+                                                     action.pos.y() * bounds.height() / frame.height());
+    } else if (action.name == "pointer") {
+        rememberedCursor = initialCursor;
+    }
+    rememberedAt.start();
+}
+
+bool Backend::continueSequence() {
+    // Inner gestures such as a double-click remain a single scheduled item.
+    if (local && action.repetitions > 1) {
+        --action.repetitions;
+        later(action.name == "pointer" ? 65 : 250, [this] { foreground([this] { inject(); }); });
+        return true;
+    }
+    if (!live || action.name == "wait")
+        return false;
+    if (spoken.count <= 1) {
+        if (local || lastInput)
+            rememberInput();
+        return false;
+    }
+    if (!completedInputs)
+        cadence.start();
+    if (++completedInputs == spoken.count) {
+        rememberInput();
+        const auto result = tr("Sent %1 of %2").arg(completedInputs).arg(spoken.count);
+        if (!local)
+            note(result);
+        finish(result);
+        return true;
+    }
+    action.repetitions = groupSize;
+    restoreOverlay();
+    reply = tr("Sent %1 of %2").arg(completedInputs).arg(spoken.count);
+    emit changed();
+    // Schedule from the first completed input instead of accumulating
+    // the latency of every compositor call. Never catch up in a burst.
+    const int interval = spoken.intervalMs ? spoken.intervalMs : 250;
+    const int delay = qMax(interval / 2, completedInputs * interval - int(cadence.elapsed()));
+    QTimer::singleShot(delay, Qt::PreciseTimer, this, [this, epoch = generation] {
+        if (epoch != generation || !control() || phase != "acting")
+            return;
+        if (action.name == "click") {
+            cursor([this](QPoint pos) {
+                const QPoint to = bounds.topLeft() + QPoint(action.pos.x() * bounds.width() / frame.width(),
+                                                            action.pos.y() * bounds.height() / frame.height());
+                if ((pos - to).manhattanLength() > 5)
+                    finish(tr("Pointer moved. Stopped."));
+                else
+                    execute();
+            });
+        } else
+            execute();
+    });
+    return true;
 }
 
 void Backend::watch() {

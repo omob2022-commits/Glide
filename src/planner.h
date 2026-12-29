@@ -13,6 +13,7 @@ class Planner : public QObject {
     void refresh();
     void sampleMeter();
     void ask(const QString &prompt, const QByteArray &jpeg, bool live = false, QString scope = {});
+    void interpret(const QString &utterance, const QString &app);
     void setEngine(int choice);
     void forget();
     bool continuing(bool chat, const QString &scope = {}) const;
@@ -41,7 +42,7 @@ class Planner : public QObject {
     QProcess *server = nullptr;
     QTimer timeout;
     bool ready = false, refreshing = false;
-    bool streaming = false, plain = false;
+    bool streaming = false, plain = false, interpreting = false;
     QString thread, answer, turnId;
     QString target, requestedModel;
     int engine = 0, threadTurns = 0;

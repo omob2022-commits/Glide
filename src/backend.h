@@ -1,5 +1,6 @@
 #pragma once
 #include "bindings.h"
+#include "intent.h"
 #include "listener.h"
 #include "planner.h"
 #include <QElapsedTimer>
@@ -131,6 +132,19 @@ class Backend : public QObject {
     void send();
     void plan(QJsonObject obj);
     bool startNavigation();
+    void startDirect(Action input, bool checked = false);
+    void interpretIntent(bool verifyClose);
+    void intentResult(const QString &name);
+    void rememberInput();
+    bool continueSequence();
+    enum class IntentStage { Fresh, Reading, CheckingClose, Visual };
+    IntentStage intentStage = IntentStage::Fresh;
+    SpokenRequest spoken;
+    QElapsedTimer cadence, rememberedAt;
+    int completedInputs = 0, groupSize = 1, rememberedPid = 0;
+    Action remembered;
+    QString rememberedTarget, rememberedApp, rememberedPhrase;
+    QPoint rememberedCursor;
     void propose();
     void execute();
     void inject();

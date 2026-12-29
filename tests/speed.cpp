@@ -12,12 +12,23 @@ int main(int argc, char **argv) {
     qputenv("QT_FORCE_STDERR_LOGGING", "1");
     QGuiApplication app(argc, argv);
     const bool chat = app.arguments().contains("--chat");
+    const bool intents = app.arguments().contains("--intents");
+    const QList<QPair<QString, QString>> samples{
+        {"Can we lose the tab I'm on now?", "close_tab"},
+        {"Would you get this whole browser window out of here by closing it?", "close_window"},
+        {"A little farther down the page would be great.", "small_scroll_down"},
+        {"Where can I find out how to close the window?", "screen"}};
     Planner planner;
     planner.setEngine(app.arguments().contains("--astra-fast") ? 1 : app.arguments().contains("--astra") ? 2 : 0);
     int i = 0, first = 0, errors = 0;
     QElapsedTimer clock;
     QRect button;
     auto ask = [&] {
+        if (intents) {
+            clock.start();
+            planner.interpret(samples[i].first, "google-chrome");
+            return;
+        }
         button = QRect(110 + (i * 137) % 660, 80 + (i * 89) % 330, 180, 70);
         QByteArray jpg;
         if (!chat) {
@@ -66,6 +77,16 @@ int main(int argc, char **argv) {
                      [](int in, int cached, int out) { qInfo() << "tokens" << in << cached << out; });
     QObject::connect(&planner, &Planner::result, &app, [&](QJsonObject o) {
         int total = clock.elapsed();
+        if (intents) {
+            auto result = o["intent"].toString();
+            qInfo() << samples[i].first << result << total << "ms";
+            errors += result != samples[i].second;
+            if (++i == samples.size())
+                app.exit(errors ? 3 : 0);
+            else
+                QTimer::singleShot(20, &app, ask);
+            return;
+        }
         bool ok = chat ? !o["message"].toString().trimmed().isEmpty()
                        : o["action"] == "point" && button.contains(o["x"].toInt(-1), o["y"].toInt(-1));
         qInfo() << "turn" << ++i << "first" << (first ? first : total) << "complete" << total << "ok" << ok
