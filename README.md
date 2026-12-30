@@ -1,8 +1,8 @@
 ![Glide following a task on screen](docs/live.png)
 
-# Glide 0.8
+# Glide 0.9
 
-[Download v0.8.0](https://github.com/omob2022-commits/Glide/releases/tag/v0.8.0) · [Install Glide](GUIDE.md#1-install) · [Set up global keys](GUIDE.md#2-set-up-global-shortcuts) · [Add spoken shortcuts](GUIDE.md#4-add-your-own-spoken-shortcuts)
+[Public releases](https://github.com/omob2022-commits/Glide/releases) · [Install Glide](GUIDE.md#1-install) · [Set up global keys](GUIDE.md#2-set-up-global-shortcuts) · [Add spoken shortcuts](GUIDE.md#4-add-your-own-spoken-shortcuts)
 
 A voice-first desktop assistant for Omarchy and Hyprland. Press **Super + Shift + Z** once to start Live. Talk naturally in English and pause for a reply. Glide streams silent text above your work. Start talking again to interrupt. The purple reply and transcript float over the desktop. Only the **Clear text** button accepts clicks. Say **“clear text on screen”** to hide both bubbles locally while keeping your conversation. The shorter “clear text” and `glide --clear` work too.
 
@@ -10,9 +10,17 @@ A voice-first desktop assistant for Omarchy and Hyprland. Press **Super + Shift 
 
 Glide can see and click controls under its own reply, transcript and **Clear text** button. Name the control or say **“click here”** with the pointer in place. Your own click on **Clear text** still hides the conversation.
 
-## Natural commands and repetition in 0.8
+## What’s new in 0.9
 
-In Live Control, try **“Would you mind closing the tab for me?”** or **“Take me a little further down the page.”** Glide handles common requests locally. For unfamiliar desktop phrasing, the selected model can identify the operation from the utterance and focused app class in a separate text request. Requests that need the screen can still use visual assistance.
+- Say **“a little more”**, **“no, the other way twice”** or **“we overshot it, back up a touch”** after navigating. Glide can use your last direction in the same window for up to a minute.
+- To fix a misheard command, press **Super + Shift + G** and **↑**. Edit the words and press **Enter** to send. Use **Recent** or **Ctrl + H** to read or copy full replies.
+- Choose a **Speech pause** to match your speaking pace. **Patient** gives you more time to finish a thought.
+- Short confirmations disappear after four seconds by default. Say **“show your last reply”** to bring the latest saved reply back. Choose **Manual** under **Hide replies** to leave them visible.
+- **Sol Fast** is available beside Terra Fast and Astra. [See the timing comparison](docs/live-checks.md#glide-09).
+
+## Natural commands and repetition
+
+In Live Control, try **“Would you mind closing the tab for me?”** or **“Take me a little further down the page.”** Glide handles common requests locally. For unfamiliar desktop phrasing, the selected model can identify the operation from the utterance and focused app class in a separate text request. A correction can also include a short direction label such as `scroll_down`. Requests that need the screen can still use visual assistance.
 
 Say **“Scroll down five times”** or **“Do that once every second for five seconds.”** Glide schedules the inputs locally, shows progress and checks the target window each time. Start speaking to interrupt. See the [repeat controls and limits](GUIDE.md#repeating-an-action).
 
@@ -26,7 +34,7 @@ The F1 list is searchable by label or keys. **Manual** marks entries that Glide 
 
 ## Speed and usage
 
-Live defaults to **Terra Fast**. Switch to **Astra Fast** or **Astra** under **Live model** without ending the session. Fast requests use priority processing and may spend your allowance faster. The optional command bar still uses standard Astra. Open Live controls to see session minutes, the change in your account's five-hour usage and the percentage left. Other usage of the same account counts too.
+Live defaults to **Terra Fast**. Switch to **Sol Fast**, **Astra Fast** or **Astra** under **Live model** without ending the session. Fast requests use priority processing and may spend your allowance faster. The optional command bar still uses standard Astra. Open Live controls to see session minutes, the change in your account's five-hour usage and the percentage left. Other usage of the same account counts too.
 
 Run `glide --warm` to load Parakeet quietly before starting Live. This leaves Glide in memory with no capture or model requests. Closing Live keeps the speech weights ready. Use `glide --quit` to release them.
 
@@ -54,7 +62,7 @@ Live scrolling and common navigation keys work through changing frames. Glide st
 
 ## What leaves the laptop
 
-Silero and NVIDIA Parakeet run locally. Short, ambiguous close requests get a second local transcription with Whisper base.en. Live keeps short audio buffers, recent dialogue and screenshots in memory. It sends recognized text, recent conversation, custom instructions and, when enabled, scaled images and relevant desktop context to the selected model through the signed-in Codex app server. No microphone audio is sent. Glide ignores Hyprland command arguments. Only relevant launcher names from the shortcut index are included in visual requests. Recent conversation and images may also reveal shortcuts you just used. Glide keeps the latest eight exchanges in memory and reuses temporary Codex threads for up to eight text turns or three visual decisions for the same target. A new thread can include recent text context. Direct search, type and find requests are excluded from that text history. Searches go to the named provider via your default browser, and a later screen image can still show the result. Ending Live clears the session state. Pausing sharing also clears that context.
+Silero and NVIDIA Parakeet run locally. Short, ambiguous close requests get a second local transcription with Whisper base.en. Live keeps short audio buffers, recent dialogue and screenshots in memory. It sends recognized text, recent conversation, custom instructions and, when enabled, scaled images and relevant desktop context to the selected model through the signed-in Codex app server. No microphone audio is sent. Glide ignores Hyprland command arguments. Only relevant launcher names from the shortcut index are included in visual requests. Recent conversation and images may also reveal shortcuts you just used. The Recent view holds up to 12 exchanges locally. Glide uses up to eight exchanges for model context and reuses temporary Codex threads for up to eight text turns or three visual decisions for the same target. A new thread can include recent text context. Direct search, type and find requests are excluded from that text history. Searches go to the named provider via your default browser, and a later screen image can still show the result. Ending Live clears the session state. Pausing sharing also clears that context.
 
 A screen sample is prepared locally during a speech pause. The target is rechecked before upload. Glide briefly hides its bubbles and **Clear text** for screen captures and pointer actions. The model can see the app underneath them within the selected sharing area. Window images include overlapping pixels such as notifications. Some protected windows are filtered by title and class. This cannot detect every sensitive surface or malicious instruction. Model decisions can be wrong, and automatic clicks and keystrokes can change or submit data. Switch modes or stop before handling secrets. Session lock or display sleep ends Live. Codex and workspace data policies still apply.
 
@@ -137,8 +145,10 @@ pip install --target build/test-voice --no-deps espeakng-loader==0.2.4
 tests/audio/prepare-dialog  # generate test audio with ffmpeg and local eSpeak
 tests/headless/run  # includes spoken browser commands and command bar capture after preparation
 tests/headless/run --overlay  # requires ImageMagick to check pixels behind the bubbles
+tests/headless/run --pauses  # synthetic speech with a 600 ms pause
 tests/headless/run --natural  # timed actions, speech fixtures, cancellation and target changes
-build/glide_speed --intents  # optional online test with four fixed text requests
+build/glide_speed --intents  # four fixed text requests, add --sol-fast for Sol
+build/glide_speed --adjustments  # four contextual requests after scrolling down
 GLIDE_TEST_SCALE=1.25 GLIDE_TEST_BACKEND=rhi tests/headless/run --overlay
 tests/headless/run --browser  # real google-chrome-stable and jq, throwaway profile, two local pages
 PATH="$PWD/build/dialog:$PATH" build/glide_dialog --warm  # three connected questions via Terra Fast

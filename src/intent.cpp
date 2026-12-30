@@ -178,7 +178,65 @@ SpokenRequest SpokenRequest::parse(const QString &text) {
     static const QRegularExpression again(
         R"(^(?:(?:do|repeat) (?:it|that|this|the same(?: thing)?|the last (?:one|action|command))|again|repeat|same again|one more|more|do it again|do that again|keep going)(?: again)?$)");
     result.again = again.match(s).hasMatch() || (result.scheduled && s.isEmpty());
+    // Directional corrections require a matching previous navigation operation.
+    // "A bit more" after a click must never click again.
+    static const QRegularExpression direction(
+        R"(^(?:no |sorry |wait )?(?:i meant |i mean |actually |make that )?(?:go |move |take me |do that |do it |same but |back )?(?:(a little(?: bit)?|a bit|slightly|a touch|one notch) )?(?:in )?(?:the )?(other (?:way|direction)|opposite (?:way|direction)|reverse(?: it| that)?|more|further|farther|same (?:way|direction)|up|down)(?: (a little(?: bit)?|a bit|slightly|a touch|one notch))?(?: instead)?$)");
+    auto d = direction.match(s);
+    if (d.hasMatch()) {
+        const auto word = d.captured(2);
+        // Standalone "go down" and "move up a bit" already specify a scroll.
+        if ((word != "up" && word != "down") || result.direct().name.isEmpty()) {
+            if (word == "up" || word == "down")
+                result.adjustment = word == "up" ? Up : Down;
+            else if (word == "more" || word == "further" || word == "farther" || word.startsWith("same"))
+                result.adjustment = Further;
+            else
+                result.adjustment = Reverse;
+            result.small = !d.captured(1).isEmpty() || !d.captured(3).isEmpty();
+            result.again = true;
+        }
+    }
     return result;
+}
+
+Action SpokenRequest::followUp(Action last) const {
+    if (adjustment == None)
+        return last;
+    auto positive = [this](bool wasPositive) {
+        return adjustment == Down || (adjustment == Further && wasPositive) ||
+               (adjustment == Reverse && !wasPositive);
+    };
+    last.repetitions = 1;
+    if (last.name == "scroll") {
+        const int steps = last.value.toInt();
+        last.value = QString::number((positive(steps > 0) ? 1 : -1) * (small ? 1 : qAbs(steps)));
+        return last;
+    }
+    if (last.name == "volume" && last.value.startsWith("5%")) {
+        if (adjustment == Up || adjustment == Down)
+            last.value = adjustment == Up ? "5%+" : "5%-";
+        else if (adjustment == Reverse)
+            last.value = last.value == "5%+" ? "5%-" : "5%+";
+        return last;
+    }
+    if (last.name != "key")
+        return {};
+    static const QMap<QString, QString> pairs{{"Up", "Down"},
+                                              {"Page_Up", "Page_Down"},
+                                              {"Left", "Right"},
+                                              {"Ctrl+Shift+Tab", "Ctrl+Tab"},
+                                              {"Alt+Left", "Alt+Right"},
+                                              {"Ctrl+minus", "Ctrl+plus"}};
+    for (auto it = pairs.cbegin(); it != pairs.cend(); ++it) {
+        if (last.value != it.key() && last.value != it.value())
+            continue;
+        if ((adjustment == Up || adjustment == Down) && it.key() != "Up" && it.key() != "Page_Up")
+            return {};
+        last.value = positive(last.value == it.value()) ? it.value() : it.key();
+        return last;
+    }
+    return {};
 }
 
 Action SpokenRequest::direct() const {
@@ -220,4 +278,28 @@ bool SpokenRequest::needsIntent() const {
         R"(\b(?:click|look|find|read|write|until|then|button|type|search|open|where|why|how|explain)\b)");
     return !nonCommand(command) && !again && command.size() < 190 && desktop.match(command).hasMatch() &&
            !visual.match(command).hasMatch() && !requestsTabClose(command);
+}
+
+bool SpokenRequest::mayAdjust() const {
+    // A hint to try the small text request first. A match never selects an input.
+    static const QRegularExpression relative(
+        R"(\b(?:overshot|too (?:much|far|little)|back (?:up|a|some)|farther|further|bit more|tad|more of|past it|keep (?:it|moving|going)|other way|opposite|reverse|direction|undo the last|a touch|a notch|went by|missed it|little less)\b)");
+    static const QRegularExpression unrelated(
+        R"(\b(?:click|close|shut|type|delete|open|find|search|write|read|then|until|button|explain)\b)");
+    return !again && !invalid && command.size() < 160 && !nonCommand(command) &&
+           relative.match(command).hasMatch() && !unrelated.match(command).hasMatch();
+}
+
+QString navigationLabel(const Action &a) {
+    if (a.name == "scroll")
+        return a.value.toInt() < 0 ? "scroll_up" : "scroll_down";
+    if (a.name == "volume" && a.value.startsWith("5%"))
+        return a.value.endsWith('+') ? "volume_up" : "volume_down";
+    if (a.name != "key")
+        return {};
+    for (const auto key : {"arrow_up", "arrow_down", "arrow_left", "arrow_right", "page_up", "page_down",
+                           "zoom_in", "zoom_out", "next_tab", "previous_tab", "back", "forward"})
+        if (keys.value(key) == a.value)
+            return key;
+    return {};
 }

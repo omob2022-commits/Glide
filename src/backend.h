@@ -37,10 +37,14 @@ class Backend : public QObject {
     Q_PROPERTY(bool watching MEMBER watching NOTIFY changed)
     Q_PROPERTY(QString transcript MEMBER transcript NOTIFY changed)
     Q_PROPERTY(QString reply MEMBER reply NOTIFY changed)
+    Q_PROPERTY(QVariantList recent MEMBER recent NOTIFY changed)
     Q_PROPERTY(double level MEMBER level NOTIFY volumeChanged)
   public:
     Q_INVOKABLE void toggleLive();
     Q_INVOKABLE void clearText();
+    Q_INVOKABLE void forgetSessionText();
+    Q_INVOKABLE void recallReply();
+    QVariantList recent;
     static bool isClearRequest(QString text);
     bool cleared = false;
     Q_INVOKABLE void controls();
@@ -101,6 +105,10 @@ class Backend : public QObject {
     void liveResult(const QJsonObject &answer);
     void resetTurn();
     void note(QString text);
+    void rememberExchange();
+    void scheduleHide();
+    QTimer hideTimer;
+    bool briefReply = false;
     void guardLock();
     bool canSee() const;
     bool control() const;
@@ -124,6 +132,7 @@ class Backend : public QObject {
     void observe();
     quint64 overlayTicket = 0;
     QProcess cursorRefresh;
+    void refreshPointerFocus();
     void withoutOverlay(Job job);
     void restoreOverlay();
     void readPixels(std::function<void(QImage)> callback);
@@ -140,6 +149,7 @@ class Backend : public QObject {
     enum class IntentStage { Fresh, Reading, CheckingClose, Visual };
     IntentStage intentStage = IntentStage::Fresh;
     SpokenRequest spoken;
+    QString priorNavigation;
     QElapsedTimer cadence, rememberedAt;
     int completedInputs = 0, groupSize = 1, rememberedPid = 0;
     Action remembered;

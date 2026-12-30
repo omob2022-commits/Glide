@@ -30,7 +30,6 @@ expect 'fixture'
 expect 'Second'
 "$g" --voice >glide.log 2>&1 & glide=$!
 sleep 2
-speak() { cp "$OLDPWD/build/dialog/$1.raw" command.raw; }
 speak 4
 expect 'Scrolled [1-9]'
 sleep .5

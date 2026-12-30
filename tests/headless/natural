@@ -81,10 +81,10 @@ sleep .6
 test "$(count '^ctrl w$')" = 8
 if [[ -f "$OLDPWD/build/dialog/7.raw" ]]; then
   # Speech fixtures exercise the actual Silero/Parakeet path as well.
-  cp "$OLDPWD/build/dialog/6.raw" command.raw
+  speak 6
   sleep 5.6
   test "$(count '^scroll ')" = 25
-  cp "$OLDPWD/build/dialog/7.raw" command.raw
+  speak 7
   sleep 8.8
   test "$(count '^scroll ')" = 30
   test "$(wc -l <intents)" = 4
@@ -97,6 +97,42 @@ print("Spoken follow-up intervals in seconds",gaps)
 assert all(.80<gap<1.20 for gap in gaps)
 PY
 fi
+# A directional follow-up changes the previous input, even after the bubbles
+# disappear. Recalling a reply must never replay an input.
+before=$(count '^scroll ')
+ask "scroll down"
+sleep .5
+ask "just a bit more"
+sleep .5
+ask "no the other way twice"
+sleep 1
+test "$(count '^scroll ')" = "$((before+4))"
+test "$(grep '^scroll ' target.log | tail -2 | grep -c '^scroll -')" = 2
+sleep 3.8
+"$g" --toggle
+sleep .5
+wtype -k Up -k Return
+sleep .9
+test "$(count '^scroll ')" = "$((before+6))"
+test "$(grep '^scroll ' target.log | tail -2 | grep -c '^scroll [1-9]')" = 2
+ask "clear text"
+sleep .4
+ask "show me your last reply"
+sleep .6
+test "$(count '^scroll ')" = "$((before+6))"
+test "$(wc -l <intents)" = 4
+test "$(wc -l <live-turns)" = 2
+ask "we overshot it back up a touch"
+sleep .8
+test "$(count '^scroll ')" = "$((before+7))"
+grep '^scroll ' target.log | tail -1 | grep -q '^scroll -1'
+test "$(wc -l <adjustments)" = 1
+touch switched
+ask "we overshot it back up a touch"
+sleep .8
+test "$(count '^scroll ')" = "$((before+7))"
+test "$(wc -l <adjustments)" = 1
+test "$(wc -l <live-turns)" = 2
 "$g" --quit
 wait "$glide"
 echo PASS

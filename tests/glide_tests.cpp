@@ -282,6 +282,56 @@ private slots:
         QVERIFY(!b.live);
     }
 
+    void liveHistoryIsLocalAndScoped() {
+        Backend b;
+        b.setOption("liveMode", 2);
+        b.live = b.muted = true;
+        // Invalid schedules produce a local response with no model or input.
+        for (int n = 101; n <= 115; ++n)
+            b.liveText(QString("scroll down %1 times").arg(n));
+        QCOMPARE(b.recent.size(), 12);
+        const auto reply = b.reply;
+        QVERIFY(!reply.isEmpty());
+        b.liveText("Clear text on screen");
+        QVERIFY(b.cleared && b.reply.isEmpty());
+        b.liveText("Could you show me your last reply again?");
+        QCOMPARE(b.reply, reply);
+        QCOMPARE(b.transcript, QString("scroll down 115 times"));
+        QCOMPARE(b.recent.size(), 12);
+        QVERIFY(!b.cleared);
+        b.pauseSharing();
+        QVERIFY(b.recent.isEmpty() && b.reply.isEmpty());
+        b.liveText("show last reply");
+        QCOMPARE(b.reply, QString("No recent replies."));
+        b.pauseSharing();
+        b.liveText("scroll up every second");
+        QCOMPARE(b.recent.size(), 1);
+        b.setOption("scope", 0);
+        QVERIFY(b.recent.isEmpty() && b.reply.isEmpty());
+        b.setOption("scope", 1);
+        b.liveText("scroll up every second");
+        b.endLive();
+        QVERIFY(b.recent.isEmpty());
+    }
+
+    void livePreferencesPersist() {
+        Backend b;
+        b.live = b.muted = true;
+        b.setOption("liveEngine", 3);
+        b.setOption("speechPause", 2);
+        b.setOption("hideAfter", 2);
+        b.setOption("liveEngine", 4);
+        b.setOption("speechPause", 3);
+        b.setOption("hideAfter", -1);
+        Backend reopened;
+        QCOMPARE(reopened.prefs["liveEngine"].toInt(), 3);
+        QCOMPARE(reopened.prefs["speechPause"].toInt(), 2);
+        QCOMPARE(reopened.prefs["hideAfter"].toInt(), 2);
+        b.setOption("liveEngine", 0);
+        b.setOption("speechPause", 1);
+        b.setOption("hideAfter", 0);
+    }
+
     void submissionKeepsKeyboardFocus() {
         Backend backend;
         backend.submit("What is on this screen?");
@@ -479,6 +529,35 @@ private slots:
         QVERIFY(canRepeat(intentAction("next_video")));
         for (const auto &name : intentNames())
             QVERIFY2(name == "screen" || name == "clarify" || !intentAction(name).name.isEmpty(), qPrintable(name));
+    }
+    void directionalCorrections() {
+        QVERIFY(SpokenRequest::parse("We overshot it, back up a touch").mayAdjust());
+        QVERIFY(!SpokenRequest::parse("Click the other direction button").mayAdjust());
+        QVERIFY(!SpokenRequest::parse("Type a bit more").mayAdjust());
+        QCOMPARE(navigationLabel(intentAction("scroll_down")), "scroll_down");
+        QCOMPARE(navigationLabel(intentAction("zoom_in")), "zoom_in");
+        QVERIFY(navigationLabel(intentAction("new_tab")).isEmpty());
+        QVERIFY(navigationLabel(liveShortcut("click here")).isEmpty());
+        auto reverse = SpokenRequest::parse("No, go the other way twice please.");
+        QVERIFY(reverse.again);
+        QCOMPARE(reverse.count, 2);
+        QCOMPARE(reverse.followUp(intentAction("scroll_down")).value, "-3");
+        QCOMPARE(reverse.followUp(intentAction("next_video")).value, "Up");
+        QCOMPARE(reverse.followUp(intentAction("previous_tab")).value, "Ctrl+Tab");
+        QCOMPARE(reverse.followUp(intentAction("zoom_in")).value, "Ctrl+minus");
+        QCOMPARE(reverse.followUp(liveShortcut("volume up")).value, "5%-");
+        const auto small = SpokenRequest::parse("Just a little more");
+        QVERIFY(small.again);
+        QCOMPARE(small.followUp(intentAction("scroll_up")).value, "-1");
+        QCOMPARE(SpokenRequest::parse("No, I meant down").followUp(intentAction("scroll_up")).value, "3");
+        QVERIFY(!SpokenRequest::parse("Go down a bit").again);
+        for (const auto &a : {liveShortcut("click here"), intentAction("close_tab"), intentAction("new_tab"),
+                              liveShortcut("paste"), liveShortcut("undo")}) {
+            QVERIFY(reverse.followUp(a).name.isEmpty());
+            QVERIFY(small.followUp(a).name.isEmpty());
+        }
+        for (auto text : {"Type a little more", "Don't go the other way", "Can I go the other way?"})
+            QVERIFY(!SpokenRequest::parse(text).again);
     }
     void requestedRepetitions() {
         for (auto text : {"Scroll down once every second for five seconds.",
@@ -843,6 +922,35 @@ private slots:
         QTRY_COMPARE(backend.phase,QString("idle"));
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!window->isVisible());
+        backend.setOption("liveMode", 2);
+        backend.live = backend.muted = true;
+        backend.liveText("scroll down 104 times");
+        backend.liveText("scroll up 123 times");
+        backend.panel = true;
+        emit backend.changed();
+        window->show();
+        window->requestActivate();
+        QTRY_VERIFY(window->isActive());
+        auto *input = item(window->contentItem(), "liveInput");
+        QVERIFY(input);
+        QTRY_VERIFY(input->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_A);
+        QTest::keyClick(window, Qt::Key_Up);
+        QCOMPARE(input->property("text").toString(), QString("scroll up 123 times"));
+        QTest::keyClick(window, Qt::Key_Up);
+        QCOMPARE(input->property("text").toString(), QString("scroll down 104 times"));
+        QTest::keyClick(window, Qt::Key_Down);
+        QTest::keyClick(window, Qt::Key_Down);
+        QCOMPARE(input->property("text").toString(), QString("a"));
+        QTest::keyClick(window, Qt::Key_H, Qt::ControlModifier);
+        QTRY_VERIFY(window->property("showRecent").toBool());
+        auto *recent = item(window->contentItem(), "recentList");
+        QVERIFY(recent);
+        QTRY_COMPARE(recent->property("count").toInt(), 2);
+        backend.forgetSessionText();
+        QTRY_COMPARE(recent->property("count").toInt(), 0);
+        backend.endLive();
+        QCOMPARE(input->property("text").toString(), QString());
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
         QCoreApplication::removeTranslator(&translator);
     }

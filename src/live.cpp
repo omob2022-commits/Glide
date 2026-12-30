@@ -5,6 +5,11 @@
 #include <QRegularExpression>
 
 void Backend::initLive() {
+    hideTimer.setSingleShot(true);
+    connect(&hideTimer, &QTimer::timeout, this, [this] {
+        if (live && !panel && phase == "idle")
+            clearText();
+    });
     connect(&listener, &Listener::onset, this, &Backend::beginSpeech);
     connect(&listener, &Listener::level, this, [this](double v) {
         level = v;
@@ -150,20 +155,80 @@ bool Backend::isClearRequest(QString text) {
 }
 
 void Backend::clearText() {
+    hideTimer.stop();
     if (live) {
         // An in-flight reply may finish. Keep it in conversation memory, but
         // never repaint it over the desktop until a new turn starts.
         cleared = true;
         emit changed();
+        if (!panel)
+            refreshPointerFocus();
     } else {
         stop();
         emit dismiss();
     }
 }
 
+// Recent is a local view, separate from the smaller context sent to Codex.
+// Keep full replies available even when the passive overlay clips or hides them.
+void Backend::rememberExchange() {
+    if (goal.isEmpty() || reply.isEmpty() || action.name == "type" || action.name == "fill" ||
+        action.name == "find" || action.name == "search")
+        return;
+    const auto literal = liveShortcut(goal).name;
+    if (literal == "type" || literal == "find" || literal == "search")
+        return;
+    const QVariantMap row{{"prompt", goal}, {"answer", reply}};
+    if (recent.isEmpty() || recent.front().toMap() != row)
+        recent.prepend(row);
+    if (recent.size() > 12)
+        recent.removeLast();
+}
+
+void Backend::forgetSessionText() {
+    hideTimer.stop();
+    remembered = {};
+    rememberedApp.clear();
+    rememberedTarget.clear();
+    rememberedAt.invalidate();
+    rememberedPhrase.clear();
+    conversation = {};
+    recent.clear();
+    planner.forget();
+    transcript.clear();
+    reply.clear();
+    emit changed();
+}
+
+void Backend::recallReply() {
+    if (!live)
+        return;
+    if (panel)
+        controls();
+    cancelTurn();
+    cleared = false;
+    const auto entry = recent.value(0).toMap();
+    transcript = entry.value("prompt").toString();
+    reply = entry.value("answer", tr("No recent replies.")).toString();
+    briefReply = false;
+    scheduleHide();
+    emit changed();
+    refreshPointerFocus();
+}
+
+void Backend::scheduleHide() {
+    hideTimer.stop();
+    const int mode = prefs["hideAfter"].toInt();
+    if (mode == 2 || panel || cleared || reply.isEmpty() || phase != "idle")
+        return;
+    const int readingTime = qBound(12, 5 + int(reply.size()) / 14, 45);
+    hideTimer.start(1000 * (mode == 1 ? 8 : briefReply ? 4 : readingTime));
+}
+
 void Backend::cancelTurn() {
     if (!live)
         return;
+    hideTimer.stop();
     if (phase == "thinking" && planner.busy())
         planner.cancel();
     resetTurn();
@@ -176,9 +241,16 @@ void Backend::controls() {
     if (!live)
         return;
     panel = !panel;
-    auto last = reply;
+    if (panel && !goal.isEmpty() && !watching && !following) {
+        // Keep a misheard request editable even when controls interrupt it.
+        reply = tr("Interrupted");
+        rememberExchange();
+    }
+    const auto last = reply;
+    const auto words = transcript;
     cancelTurn();
     reply = last;
+    transcript = words;
     emit changed();
     if (panel) {
         listener.stop();
@@ -188,6 +260,7 @@ void Backend::controls() {
             prepareKeyboard();
         if (!muted)
             listener.start();
+        scheduleHide();
     }
 }
 
@@ -207,10 +280,8 @@ void Backend::pauseSharing() {
     if (!live)
         return;
     paused = !paused;
-    rememberedAt.invalidate();
     cancelTurn();
-    planner.forget();
-    conversation = {};
+    forgetSessionText();
 }
 
 void Backend::beginSpeech() {
@@ -227,6 +298,9 @@ void Backend::beginSpeech() {
 
 void Backend::note(QString text) {
     if (goal.isEmpty())
+        return;
+    const auto kind = liveShortcut(goal).name;
+    if (kind == "type" || kind == "find" || kind == "search")
         return;
     conversation.append(QJsonObject{{"user", goal.left(800)}, {"reply", text.left(700)}});
     while (conversation.size() > 8)
@@ -270,6 +344,12 @@ void Backend::liveText(QString text) {
         cancelTurn();
         return;
     }
+    static const QRegularExpression recall(
+        R"(^(?:show|bring back|repeat|read) (?:(?:me|us) )?(?:(?:your|the|that) )?(?:last |previous )?(?:reply|response|answer|bubbles)(?: again)?$)");
+    if (recall.match(requestPhrase(transcript)).hasMatch()) {
+        recallReply();
+        return;
+    }
     if (cmd == "mute" || cmd == "mute microphone") {
         if (!muted)
             mute();
@@ -284,6 +364,7 @@ void Backend::liveText(QString text) {
             cancelTurn();
         return;
     }
+    briefReply = false;
     goal = transcript;
     steps = 0;
     if (control()) {
@@ -293,6 +374,8 @@ void Backend::liveText(QString text) {
         if (rememberedAt.isValid() && rememberedAt.elapsed() <= 60000 && !rememberedPhrase.isEmpty() &&
             spoken.command == rememberedPhrase)
             spoken.again = true;
+        if (rememberedAt.isValid() && rememberedAt.elapsed() <= 60000 && spoken.mayAdjust())
+            priorNavigation = navigationLabel(remembered);
         if (!spoken.again)
             rememberedAt.invalidate();
         if (spoken.invalid) {
@@ -331,7 +414,8 @@ void Backend::liveAsk() {
         return;
     }
     set("seeing");
-    if (control() && !following && history.isEmpty() && intentStage == IntentStage::Fresh && spoken.needsIntent()) {
+    if (control() && !following && history.isEmpty() && intentStage == IntentStage::Fresh &&
+        (!priorNavigation.isEmpty() || spoken.needsIntent())) {
         foreground([this] { interpretIntent(false); }, frame.isNull());
         return;
     }
@@ -378,6 +462,7 @@ void Backend::liveResult(const QJsonObject &answer) {
         note(reply);
     }
     if (answer["watch"].toBool() && canSee() && !frame.isNull()) {
+        rememberExchange();
         watchedGoal = goal;
         watchedId = target;
         watchedFrame = frame;
@@ -390,6 +475,11 @@ void Backend::liveResult(const QJsonObject &answer) {
 }
 
 void Backend::interpretIntent(bool verifyClose) {
+    if (!priorNavigation.isEmpty() &&
+        (target != rememberedTarget || targetPid != rememberedPid || app != rememberedApp)) {
+        finish(tr("The previous action was in another window."));
+        return;
+    }
     if (!verifyClose && desktop) {
         intentStage = IntentStage::Visual;
         liveAsk();
@@ -401,7 +491,7 @@ void Backend::interpretIntent(bool verifyClose) {
     }
     intentStage = verifyClose ? IntentStage::CheckingClose : IntentStage::Reading;
     set("thinking");
-    planner.interpret(goal, app);
+    planner.interpret(goal, app, priorNavigation);
 }
 
 void Backend::intentResult(const QString &name) {
@@ -412,6 +502,7 @@ void Backend::intentResult(const QString &name) {
         return;
     }
     if (name == "screen" && !verify) {
+        priorNavigation.clear();
         // Resolve a visual reference on the original window. Only this path
         // gets a screenshot, and there is no second classification attempt.
         foreground([this] {
@@ -420,6 +511,24 @@ void Backend::intentResult(const QString &name) {
                 liveAsk();
             });
         });
+        return;
+    }
+    if (!priorNavigation.isEmpty()) {
+        if (name == "same" || name == "small_same")
+            spoken.adjustment = SpokenRequest::Further;
+        else if (name == "reverse" || name == "small_reverse")
+            spoken.adjustment = SpokenRequest::Reverse;
+        else {
+            finish(tr("Which way should I move?"));
+            return;
+        }
+        spoken.small = name.startsWith("small_");
+        spoken.again = true;
+        const auto adjusted = spoken.followUp(remembered);
+        if (adjusted.name.isEmpty())
+            finish(tr("Which way should I move?"));
+        else
+            startDirect(adjusted, true);
         return;
     }
     const Action input = intentAction(name);
@@ -434,7 +543,9 @@ void Backend::rememberInput() {
     if (!canRepeat(action))
         return;
     remembered = action;
-    if (!spoken.again)
+    if (spoken.adjustment != SpokenRequest::None)
+        rememberedPhrase.clear();
+    else if (!spoken.again)
         rememberedPhrase = local && intentStage == IntentStage::Visual ? spoken.command : QString();
     remembered.repetitions = groupSize;
     remembered.message.clear();
@@ -465,9 +576,14 @@ bool Backend::continueSequence() {
             rememberInput();
         return false;
     }
-    if (!completedInputs)
+    if (!completedInputs) {
         cadence.start();
+        // Allow a spoken correction to interrupt an ongoing navigation series.
+        if (action.navigation() || action.name == "volume")
+            rememberInput();
+    }
     if (++completedInputs == spoken.count) {
+        briefReply = true;
         rememberInput();
         const auto result = tr("Sent %1 of %2").arg(completedInputs).arg(spoken.count);
         if (!local)

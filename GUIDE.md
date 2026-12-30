@@ -8,14 +8,9 @@ Glide listens to English speech and shows short replies in purple bubbles over y
 
 ## 1. Install
 
-Use a current x86-64 Omarchy desktop with Hyprland's Lua configuration and a compatible Codex CLI signed in with ChatGPT. Glide uses GPT-6.1 Terra Fast for Live by default. You can choose GPT-6.3 Astra Fast or standard Astra instead. The optional command bar uses standard Astra. Check your account with `codex login status`. If needed, run `codex login` and choose ChatGPT. Your plan must have access to the model.
+Use a current x86-64 Omarchy desktop with Hyprland's Lua configuration and a compatible Codex CLI signed in with ChatGPT. Glide uses GPT-6.1 Terra Fast for Live by default. Other Live choices are GPT-6.2 Sol Fast, GPT-6.3 Astra Fast and standard Astra. The optional command bar uses standard Astra. Check your account with `codex login status`. If needed, run `codex login` and choose ChatGPT. Your plan must have access to the model.
 
-Download [Glide 0.8.0](https://github.com/omob2022-commits/Glide/releases/download/v0.8.0/glide-0.8.0.tar.gz) and extract it, or clone the release with Git.
-
-```sh
-git clone --branch v0.8.0 --depth 1 https://github.com/omob2022-commits/Glide.git
-cd Glide
-```
+If you have the 0.9 source archive, extract it and open its directory. For published versions, choose a source archive from [GitHub Releases](https://github.com/omob2022-commits/Glide/releases). The Recent panel, speech pause settings and Sol Fast require version 0.9 or later.
 
 Run the following from the extracted or cloned source directory. These Arch package names match the tested installation. Skip packages you already have. The speech library needs the streaming Silero functions available in whisper-cpp 1.9.5.
 
@@ -32,9 +27,9 @@ The installer downloads the local CPU speech runtime and models, runs the offlin
 
 For a faster first request, run `glide --warm` before your session. Glide loads the speech model in the background. The microphone stays off and the desktop remains private until you start Live. Speech weights stay in memory until `glide --quit`.
 
-Press **Super + Shift + G** during Live to choose **Live model** and check usage. Start with **Terra Fast**. Both Fast options request priority processing through your existing login and can spend your allowance faster. Try **Astra** if priority access is unavailable. Changing models keeps recent conversation text.
+Press **Super + Shift + G** during Live to choose **Live model** and check usage. Start with **Terra Fast**. Fast options request priority processing through your existing login and can spend your allowance faster. Sol Fast uses Low reasoning through Codex and counts toward your allowance. Try **Astra** if priority access is unavailable. Changing models keeps recent conversation text.
 
-![Live controls with Terra Fast selected and an example allowance](docs/live-controls.png)
+![Live controls with Terra Fast, Normal speech pause and automatic hiding selected](docs/live-controls.png)
 
 The controls show elapsed minutes, the percentage of your shared five-hour allowance used since the session began and the percentage remaining. The figures refresh when you open controls and can lag. For a one-hour session from a full allowance, check after ten minutes. Around 16% used or less is on pace if activity stays similar. Other sessions count too. Direct commands skip the model. **Chat** skips image uploads. The command bar's pacing controls apply only to that bar.
 
@@ -63,11 +58,31 @@ Run `hyprctl reload` and then `hyprctl configerrors`. The second command should 
 | Say this | Effect |
 | --- | --- |
 | “Clear text on screen” | Hide the text and keep listening |
+| “Show me your last reply” | Redisplay the most recent saved reply without repeating any action |
 | “Stop” | Cancel the current turn |
 | “Mute” | Turn off the microphone until you unmute it from controls |
 | “Pause sharing” | Continue in text-only mode and clear the current conversation context |
 | “Resume sharing” | Restore the configured sharing mode |
 | “End session” | Stop Live and discard the session context |
+
+### Fix a request or recover a reply
+
+Press **Super + Shift + G** while Live is running. This pauses capture and interrupts pending work. In the text field, press **↑** to recall your last request. Keep pressing **↑** for older requests or **↓** to return to your draft. Edit the words, check which app is focused, then press **Enter** to send. The correction is a new request. It cannot reverse an input already sent.
+
+**Recent** or **Ctrl + H** opens the last 12 eligible exchanges. **Edit** loads a request into the text field. **Copy** puts the full reply on the system clipboard. **Forget** clears this list, conversation memory and the repeatable action while leaving Live open. The list lives in memory. Switching sharing scope or Live mode, pausing or resuming sharing, or ending the session clears it. Local typing, find and search commands are omitted. Clipboard history is managed separately by your desktop.
+
+![Recent requests with Edit and Copy buttons](docs/recent.png)
+
+### Tune the microphone and bubbles
+
+| Setting | When to use it |
+| --- | --- |
+| **Speech pause → Quick** | You give short commands and want Glide to act sooner. Pauses can split a sentence. |
+| **Normal** | The default balances short commands and conversational pauses. |
+| **Patient** | Glide cuts you off before you finish. It waits for about 0.9 seconds of detected silence. |
+| **Hide replies → Auto** | Routine confirmations hide after four seconds. Other finished replies stay for 12–45 seconds depending on length. |
+| **8 s** | Hide finished replies after eight seconds. |
+| **Manual** | Keep the last reply until you speak again or clear it. |
 
 ### Browser and video commands
 
@@ -108,7 +123,9 @@ Glide remembers a repeatable action for up to a minute within the session. Keep 
 
 Counts apply to a single operation. They work with scrolling, common navigation keys, clicks, zoom and volume steps. Glide accepts 1–100 repetitions with intervals of 0.1–60 seconds over at most ten minutes. Timing is approximate. Use an explicit count for closing up to five tabs. Glide never replays a close with “again” and won't close a series of windows.
 
-Glide can ask the selected model to interpret unfamiliar phrasing using the latest request and app class. This request has no screenshot or previous conversation. If the task needs visual context, normal screen sharing applies. An uncertain target may need clarification.
+After “scroll down,” try **“just a bit more”**, then **“no, the other way twice.”** Direction changes also work for tab navigation, zoom, arrow keys and volume steps. They cannot turn a click into another click.
+
+Glide can ask the selected model to interpret unfamiliar phrasing using the latest request and app class. A correction like “we overshot it, back up a touch” can also include a label such as `scroll_down` from the same window. This request includes no screenshot or earlier transcript. If the task needs visual context, normal screen sharing applies. An uncertain target may need clarification.
 
 ### More immediate commands
 

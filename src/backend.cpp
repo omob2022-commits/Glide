@@ -10,7 +10,8 @@
 namespace {
 const QVariantMap defaults{{"target", 105},     {"reserve", 5}, {"size", 1024},     {"speed", 1}, {"liveMode", 2},
                            {"liveEngine", 0},   {"scope", 1},   {"captions", true}, {"mode", 2},  {"custom", ""},
-                           {"autoVoice", true}, {"top", true},  {"textSize", 1}};
+                           {"autoVoice", true}, {"top", true},  {"textSize", 1},
+                           {"hideAfter", 0},    {"speechPause", 1}};
 QByteArray jpeg(const QImage &image) {
     QByteArray bytes;
     QBuffer out(&bytes);
@@ -51,9 +52,13 @@ Backend::Backend(QObject *parent) : QObject(parent), settings("glide", "glide") 
         prefs["size"] = 1024;
     if (prefs["liveMode"].toInt() < 0 || prefs["liveMode"].toInt() > 2)
         prefs["liveMode"] = 1;
-    if (prefs["liveEngine"].toInt() < 0 || prefs["liveEngine"].toInt() > 2)
+    if (prefs["liveEngine"].toInt() < 0 || prefs["liveEngine"].toInt() > Planner::SolFast)
         prefs["liveEngine"] = 0;
     planner.setEngine(prefs["liveEngine"].toInt());
+    for (const auto key : {"hideAfter", "speechPause"})
+        if (prefs[key].toInt() < 0 || prefs[key].toInt() > 2)
+            prefs[key] = defaults[key];
+    listener.setPause(prefs["speechPause"].toInt());
     if (prefs["scope"].toInt() != 1)
         prefs["scope"] = 0;
     if (prefs["textSize"].toInt() < 0 || prefs["textSize"].toInt() > 2)
@@ -129,7 +134,7 @@ void Backend::refresh() {
 void Backend::setOption(QString key, QVariant value) {
     if (!defaults.contains(key) || phase != "idle" ||
         (live && key != "liveMode" && key != "liveEngine" && key != "scope" && key != "captions" &&
-         key != "textSize" && key != "top"))
+         key != "textSize" && key != "top" && key != "hideAfter" && key != "speechPause"))
         return;
     if (key == "custom")
         value = value.toString().left(600);
@@ -144,15 +149,14 @@ void Backend::setOption(QString key, QVariant value) {
     } else if (key == "target") {
         if (value.toInt() < 90 || value.toInt() > 120)
             return;
-    } else if (value.toInt() < 0 || value.toInt() > 2)
+    } else if (value.toInt() < 0 || value.toInt() > (key == "liveEngine" ? int(Planner::SolFast) : 2))
         return;
     if (key == "scope" && value.toInt() > 1)
         return;
-    if ((key == "scope" || key == "liveMode") && prefs[key] != value) {
-        rememberedAt.invalidate();
-        planner.forget();
-        conversation = {};
-    }
+    if ((key == "scope" || key == "liveMode") && prefs[key] != value)
+        forgetSessionText();
+    if (key == "speechPause")
+        listener.setPause(value.toInt());
     if (key == "liveEngine")
         planner.setEngine(value.toInt());
     prefs[key] = value;
@@ -229,9 +233,12 @@ void Backend::finish(QString message, QString info) {
             reply = info.isEmpty() ? message : message + "  " + info;
         if (local && action.name != "type" && action.name != "find" && action.name != "search")
             note(reply);
+        rememberExchange();
     }
     resetTurn();
     set("idle", message, info);
+    if (live)
+        scheduleHide();
 }
 void Backend::resetTurn() {
     generation++;
@@ -253,6 +260,7 @@ void Backend::resetTurn() {
     target.clear();
     goal.clear();
     spoken = {};
+    priorNavigation.clear();
     intentStage = IntentStage::Fresh;
     completedInputs = 0;
     groupSize = 1;
@@ -275,6 +283,9 @@ void Backend::interrupt() {
         emit dictated(draft);
 }
 void Backend::stop() {
+    hideTimer.stop();
+    recent.clear();
+    briefReply = false;
     rememberedAt.invalidate();
     rememberedPhrase.clear();
     listener.stop();
@@ -353,7 +364,11 @@ bool Backend::startNavigation() {
             finish(tr("What would you like me to repeat?"));
             return true;
         }
-        startDirect(remembered);
+        const auto nextInput = spoken.followUp(remembered);
+        if (nextInput.name.isEmpty())
+            finish(tr("Which way should I move?"));
+        else
+            startDirect(nextInput);
         return true;
     }
     // Keep literal payloads untouched, even when the words look like commands.
@@ -570,20 +585,19 @@ void Backend::restoreOverlay() {
     if (!transparent)
         return;
     transparent = false;
-    if (live && phase == "acting" && !panel) {
-        // Return the user's next click to Clear text even if their physical
-        // mouse hasn't moved since we clicked the application underneath.
-        emit afterFrame([this, ticket = overlayTicket] {
-            if (ticket == overlayTicket && live && !panel && !cleared &&
-                cursorRefresh.state() == QProcess::NotRunning) {
-                // Read the current position in the compositor. Never warp
-                // back to an old target if the user has since moved away.
-                cursorRefresh.start(
-                    "hyprctl",
-                    {"dispatch", "hl.dsp.cursor.move({x=hl.get_cursor_pos().x,y=hl.get_cursor_pos().y})"});
-            }
-        });
-    }
+    if (live && phase == "acting" && !panel && !cleared)
+        refreshPointerFocus();
+}
+void Backend::refreshPointerFocus() {
+    // A stationary pointer can keep targeting the old input region after it
+    // changes. Re-evaluate the current position once the new mask is visible.
+    emit afterFrame([this, ticket = overlayTicket] {
+        if (ticket == overlayTicket && live && !panel && !transparent &&
+            cursorRefresh.state() == QProcess::NotRunning)
+            cursorRefresh.start(
+                "hyprctl",
+                {"dispatch", "hl.dsp.cursor.move({x=hl.get_cursor_pos().x,y=hl.get_cursor_pos().y})"});
+    });
 }
 void Backend::capture(std::function<void(QImage)> callback) {
     // During pointer validation keep the layer out of the way until the
@@ -987,6 +1001,8 @@ void Backend::movePointer(QPoint from, QPoint to, int step, int count) {
 void Backend::next() {
     if (continueSequence())
         return;
+    if (live && (local || lastInput || action.name == "close"))
+        briefReply = true;
     if (local) {
         QString shortcut = action.describe(apps);
         if (live && action.name == "scroll")

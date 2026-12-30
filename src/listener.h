@@ -17,6 +17,7 @@ class Listener : public QObject {
     Listener();
     ~Listener() override;
     void warm();
+    void setPause(int preset);
     void start();
     void transcribe(QByteArray pcm);
     void stop();
@@ -46,9 +47,11 @@ class Listener : public QObject {
     struct Candidate {
         QString text;
         int ms;
+        bool navigation;
     };
     std::optional<Candidate> candidate;
     int pause = 0;
+    int endSpeech = 16, navigationPause = 11;
     std::atomic<int> epoch{0};
     QTimer watchdog;
     QByteArray pending;

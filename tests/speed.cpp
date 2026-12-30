@@ -12,21 +12,30 @@ int main(int argc, char **argv) {
     qputenv("QT_FORCE_STDERR_LOGGING", "1");
     QGuiApplication app(argc, argv);
     const bool chat = app.arguments().contains("--chat");
-    const bool intents = app.arguments().contains("--intents");
-    const QList<QPair<QString, QString>> samples{
+    const bool adjustments = app.arguments().contains("--adjustments");
+    const bool intents = adjustments || app.arguments().contains("--intents");
+    QList<QPair<QString, QString>> samples{
         {"Can we lose the tab I'm on now?", "close_tab"},
         {"Would you get this whole browser window out of here by closing it?", "close_window"},
         {"A little farther down the page would be great.", "small_scroll_down"},
         {"Where can I find out how to close the window?", "screen"}};
+    if (adjustments)
+        samples = {{"We overshot it, back up a touch.", "small_reverse"},
+                   {"A tiny bit further in that direction please.", "small_same"},
+                   {"Go back the opposite direction twice.", "reverse"},
+                   {"We went too far. Where is the search button?", "screen"}};
     Planner planner;
-    planner.setEngine(app.arguments().contains("--astra-fast") ? 1 : app.arguments().contains("--astra") ? 2 : 0);
+    planner.setEngine(app.arguments().contains("--sol-fast")     ? Planner::SolFast
+                      : app.arguments().contains("--astra-fast") ? Planner::AstraFast
+                      : app.arguments().contains("--astra")      ? Planner::Astra
+                                                                 : Planner::TerraFast);
     int i = 0, first = 0, errors = 0;
     QElapsedTimer clock;
     QRect button;
     auto ask = [&] {
         if (intents) {
             clock.start();
-            planner.interpret(samples[i].first, "google-chrome");
+            planner.interpret(samples[i].first, "google-chrome", adjustments ? "scroll_down" : "");
             return;
         }
         button = QRect(110 + (i * 137) % 660, 80 + (i * 89) % 330, 180, 70);

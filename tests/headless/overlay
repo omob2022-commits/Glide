@@ -42,6 +42,21 @@ sleep .35
 grim -s 1 cleared.png
 test "$(button_visible cleared.png 110)" = 1
 test "$(grep -c '^corner$' target.log)" = 6
+# A short confirmation auto-hides. Its former clear pill must release
+# the input region, and requesting the last reply must not click again.
+ask "click here"
+sleep 3.8
+grim -s 1 auto-hidden.png
+test "$(button_visible auto-hidden.png 110)" = 1
+swaymsg "seat seat0 cursor press button1" >/dev/null
+swaymsg "seat seat0 cursor release button1" >/dev/null
+sleep .3
+test "$(grep -c '^corner$' target.log)" = 8
+ask "show the last reply"
+grim -s 1 recalled.png
+test "$(button_visible recalled.png 110)" = 0
+test "$(grep -c '^corner$' target.log)" = 8
+test "$(wc -l <live-turns)" = 3
 "$g" --quit
 wait "$glide"
 echo PASS

@@ -8,12 +8,14 @@
 class Planner : public QObject {
     Q_OBJECT
   public:
+    // Stored in user settings. Keep existing values stable when adding models.
+    enum Engine { TerraFast = 0, AstraFast = 1, Astra = 2, SolFast = 3 };
     Planner();
     ~Planner() override;
     void refresh();
     void sampleMeter();
     void ask(const QString &prompt, const QByteArray &jpeg, bool live = false, QString scope = {});
-    void interpret(const QString &utterance, const QString &app);
+    void interpret(const QString &utterance, const QString &app, const QString &navigation = {});
     void setEngine(int choice);
     void forget();
     bool continuing(bool chat, const QString &scope = {}) const;
@@ -42,7 +44,7 @@ class Planner : public QObject {
     QProcess *server = nullptr;
     QTimer timeout;
     bool ready = false, refreshing = false;
-    bool streaming = false, plain = false, interpreting = false;
+    bool streaming = false, plain = false, interpreting = false, adjusting = false;
     QString thread, answer, turnId;
     QString target, requestedModel;
     int engine = 0, threadTurns = 0;

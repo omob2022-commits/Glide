@@ -1,5 +1,5 @@
 #include "listener.h"
-#include "actions.h"
+#include "intent.h"
 #include <QRegularExpression>
 #include <QDir>
 #include <QElapsedTimer>
@@ -13,7 +13,6 @@ constexpr int blockSize = 512; // Silero consumes 32 ms at 16 kHz.
 constexpr int rate = 16000;
 constexpr int preroll = 14 * blockSize;
 constexpr int startDecode = 6; // Hide inference behind the end-of-speech pause.
-constexpr int endSpeech = 16;
 
 const SherpaOnnxOfflineRecognizer *loadRecognizer() {
     auto dir = (QDir::homePath() + "/.local/share/glide/parakeet-v2-int8/").toUtf8();
@@ -153,6 +152,12 @@ void Listener::consume(QByteArray bytes) {
     }
     pending.remove(0, offset);
 }
+void Listener::setPause(int preset) {
+    // Silero counts in 32 ms blocks. Patient mode also waits through pauses
+    // after a complete-sounding command, e.g. "scroll down ... five times".
+    endSpeech = preset == 0 ? 12 : preset == 2 ? 28 : 16;
+    navigationPause = preset == 0 ? 9 : preset == 2 ? 28 : 11;
+}
 void Listener::block(const float *samples, bool voiced) {
     audio.resizeForOverwrite(audio.size() + blockSize);
     std::copy_n(samples, blockSize, audio.end() - blockSize);
@@ -177,13 +182,13 @@ void Listener::block(const float *samples, bool voiced) {
         decoding = false;
     }
     quiet = voiced ? 0 : quiet + 1;
-    if (quiet == 6)
+    if (quiet == startDecode) {
         emit trailing();
-    if (quiet == startDecode)
         decode(true);
+    }
     // Shorten the pause only for a completed, reversible navigation command.
     // A close, dictation or open-ended question gets the full pause.
-    if (quiet >= endSpeech || (quiet >= 11 && candidate && liveNavigation(candidate->text).navigation())) {
+    if (quiet >= endSpeech || (quiet >= navigationPause && candidate && candidate->navigation)) {
         const int silence = quiet * 32;
         resetVoice();
         if (candidate) {
@@ -299,7 +304,10 @@ void Listener::decode(bool final, bool continuation) {
                     prefix = result;
                 if (final && !continuation) {
                     if (speaking) {
-                        candidate = Candidate{result, int(ms)};
+                        const auto nav = SpokenRequest::parse(result).direct();
+                        candidate = Candidate{result, int(ms),
+                                              nav.navigation() && canRepeat(nav) && nav.value != "Ctrl+t" &&
+                                                  nav.value != "Ctrl+Shift+t"};
                         return;
                     }
                     prefix.clear();

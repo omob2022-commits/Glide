@@ -21,6 +21,11 @@ export GLIDE_TEST_FEED=1
 export PATH="$PWD/tests/headless:$PATH"
 cd "$XDG_RUNTIME_DIR"
 echo "Test logs in $XDG_RUNTIME_DIR"
+# Publish a complete clip atomically so the microphone never reads a partial file.
+speak() {
+  cp "$OLDPWD/build/dialog/$1.raw" queued.raw
+  mv queued.raw command.raw
+}
 cat > sway.conf <<CONF
 output HEADLESS-1 mode 1024x576
 default_border none
@@ -49,6 +54,40 @@ if [[ ${1:-} == --overlay ]]; then
 fi
 if [[ ${1:-} == --natural ]]; then
   source "$OLDPWD/tests/headless/natural"
+  exit
+fi
+if [[ ${1:-} == --pauses ]]; then
+  # The second clip has a 600 ms mid-sentence pause. Patient should wait for
+  # the count, then send exactly five inputs with no model turns.
+  g="${GLIDE_TEST_BINARY:-$OLDPWD/build/glide}"
+  target >target.log 2>&1 & target=$!
+  mkdir -p "$XDG_CONFIG_HOME/glide"
+  for preset in 0 2; do
+    printf '[General]\nspeechPause=%s\n' "$preset" >"$XDG_CONFIG_HOME/glide/glide.conf"
+    "$g" --voice >"glide-$preset.log" 2>&1 & glide=$!
+    sleep 2
+    if [[ $preset == 0 ]]; then
+      speak 8
+      sleep 3
+      test "$(grep -c '^scroll ' target.log)" = 1
+    else
+      speak 10
+      sleep 5.5
+      test "$(grep -c '^scroll ' target.log)" = 6
+    fi
+    "$g" --quit
+    wait "$glide"
+    unset glide
+  done
+  test ! -e intents
+  test ! -e live-turns
+  python - <<'PY'
+ticks=[float(row.split()[-1]) for row in open("target.log") if row.startswith("scroll ")]
+first, second = map(float, open("voice-timing"))
+print("Quick and Patient delays", round(ticks[0]-first,3), round(ticks[1]-second,3))
+assert ticks[1]-second > .8
+PY
+  echo PASS
   exit
 fi
 target >target.log 2>&1 & target=$!
@@ -261,12 +300,12 @@ JSON
   # the overlay passive. The model must receive no request on either turn.
   if [[ -f "$OLDPWD/build/dialog/5.raw" ]]; then
     before=$(wc -l <live-turns)
-    cp "$OLDPWD/build/dialog/3.raw" command.raw
+    speak 3
     sleep 3
     snap spoken-close
     test "$(grep -c '^ctrl w$' target.log)" = 4
     touch tiktok
-    cp "$OLDPWD/build/dialog/4.raw" command.raw
+    speak 4
     sleep 3
     snap spoken-scroll
     test "$(grep -c '^key 65364$' target.log)" = 2
@@ -313,7 +352,7 @@ JSON
     mv opened custom-launch
     "$g" --toggle
     sleep .6
-    cp "$OLDPWD/build/dialog/5.raw" command.raw
+    speak 5
     wtype -M ctrl -s 40 -k m -s 50
     sleep 2.3
     wtype -M ctrl -s 40 -k m -s 50

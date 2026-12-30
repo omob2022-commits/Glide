@@ -8,7 +8,7 @@ ApplicationWindow {
     visible: Qt.platform.pluginName === "offscreen"
     flags: Qt.FramelessWindowHint | Qt.Window
     title: "Glide"
-    width: backend.live && !backend.panel ? 460 : 516
+    width: backend.live ? (backend.panel ? 548 : 460) : 516
     height: backend.live ? (backend.panel ? liveBody.implicitHeight + 24 : chat.implicitHeight) : body.implicitHeight + 32
     color: "transparent"
     font.family: "Adwaita Sans"
@@ -27,7 +27,14 @@ ApplicationWindow {
     readonly property color outline: Qt.alpha(fg,0.16)
     readonly property var modes: [qsTr("Guide"), qsTr("Assist"), qsTr("Auto")]
     readonly property var liveModes: [qsTr("Chat"), qsTr("Guide"), qsTr("Control")]
-    readonly property var liveEngines: ["Terra Fast", "Astra Fast", "Astra"]
+    readonly property var liveEngines: ["Terra Fast", "Sol Fast", "Astra Fast", "Astra"]
+    property bool showRecent: false
+    property bool inPanel: backend.live && backend.panel
+    onInPanelChanged: {
+        showRecent = false
+        liveInput.resetDraft()
+        if (inPanel) liveInput.forceActiveFocus()
+    }
     function showInput() { page=0; prompt.forceActiveFocus() }
     function dismissPanel() {
         if (backend.live) backend.controls()
@@ -58,12 +65,17 @@ ApplicationWindow {
     Connections {
         target: backend
         function onDictated(text: string) { win.showInput(); prompt.text=text; prompt.selectAll() }
-        function onChanged() { if (backend.live && backend.panel) liveInput.forceActiveFocus(); else if (!backend.live && win.idle && win.page===0) prompt.forceActiveFocus() }
+        function onChanged() {
+            if (win.inPanel && backend.recent.length === 0 && liveInput.positionInHistory >= 0)
+                liveInput.resetDraft()
+            if (!backend.live && win.idle && win.page===0) prompt.forceActiveFocus()
+        }
     }
     Shortcut { sequence: backend.stopKey.replace(/ /g,"").replace("Super","Meta"); onActivated: { backend.stop(); win.hide() } }
     Shortcut { sequence: backend.interfaceKey.replace(/ /g,"").replace("Super","Meta"); onActivated: backend.live ? backend.controls() : win.idle ? win.dismissPanel() : backend.interrupt() }
     Shortcut { sequence: backend.liveKey.replace(/ /g,"").replace("Super","Meta"); onActivated: backend.toggleLive() }
     Shortcut { sequence: "Ctrl+Shift+A"; enabled: win.idle && !backend.live; onActivated: { win.page=3; backend.refreshShortcuts(); shortcutName.forceActiveFocus() } }
+    Shortcut { sequence: "Ctrl+H"; enabled: win.inPanel; onActivated: win.showRecent = !win.showRecent }
     Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
     Shortcut { sequence: "Ctrl+W"; onActivated: { backend.stop(); win.hide() } }
     Shortcut { sequence: "Escape"; onActivated: win.dismissPanel() }
@@ -142,7 +154,7 @@ ApplicationWindow {
         Copy { Layout.fillWidth: true; text: group.label; wrapMode: Text.Wrap }
         Rectangle {
             implicitHeight: 36
-            implicitWidth: 282
+            implicitWidth: backend.live ? 322 : 290
             radius: 11
             color: win.subtle
             RowLayout {
@@ -167,9 +179,17 @@ ApplicationWindow {
                             qsTr("Only text goes to Codex. The microphone runs locally."),
                             qsTr("Glide sees the selected view and shows guidance."),
                             qsTr("Glide sees the selected view. Glide can click, type and use shortcuts without asking.")
-                        ][index] : group.option==="liveEngine" ? (index===2 ? qsTr("Standard speed with Astra 6.3") :
+                        ][index] : group.option==="liveEngine" ? (group.values[index]===2 ? qsTr("Standard speed with Astra 6.3") :
                             qsTr("Priority processing can use more of your allowance.")) :
-                            group.option==="scope" ? (index===0 ? qsTr("Follow the focused app across windows") :
+                            group.option==="speechPause" ? [
+                                qsTr("Respond sooner after a short pause."),
+                                qsTr("Allow a natural pause between words."),
+                                qsTr("Wait longer if I pause mid-sentence.")
+                            ][index] : group.option==="hideAfter" ? [
+                                qsTr("Hide action confirmations after 4 seconds. Give longer replies more time."),
+                                qsTr("Hide finished replies after 8 seconds."),
+                                qsTr("Leave replies visible until I clear them or speak again.")
+                            ][index] : group.option==="scope" ? (index===0 ? qsTr("Follow the focused app across windows") :
                             qsTr("Share everything visible on the focused display")) :
                             group.label + "  ·  " + modelData
                         contentItem: Copy {
@@ -190,6 +210,14 @@ ApplicationWindow {
                 }
             }
         }
+    }
+    component PauseChoice: Choice {
+        label: qsTr("Speech pause"); option: "speechPause"
+        options: [qsTr("Quick"),qsTr("Normal"),qsTr("Patient")]
+    }
+    component HideChoice: Choice {
+        label: qsTr("Hide replies"); option: "hideAfter"
+        options: [qsTr("Auto"),"8 s",qsTr("Manual")]
     }
     component Line: Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: win.outline }
     component Tip: Copy { Layout.fillWidth: true; wrapMode: Text.Wrap; color: win.muted; font.pixelSize: 13 }
@@ -271,9 +299,11 @@ ApplicationWindow {
                     spacing: 6
                     Line {}
                     Choice { label: qsTr("Live session"); option: "liveMode"; options: win.liveModes }
-                    Choice { label: qsTr("Live model"); option: "liveEngine"; options: win.liveEngines }
+                    Choice { label: qsTr("Live model"); option: "liveEngine"; options: win.liveEngines; values: [0,3,1,2] }
                     Choice { label: qsTr("Share"); option: "scope"; options: [qsTr("Active window"),qsTr("Display")] }
                     Choice { label: qsTr("Reply text"); option: "textSize"; options: [qsTr("Small"),qsTr("Medium"),qsTr("Large")] }
+                    PauseChoice {}
+                    HideChoice {}
                     Choice { label: qsTr("Show my words"); option: "captions"; options: [qsTr("Off"),qsTr("On")]; values: [false,true] }
                     Line {}
                     Choice { label: qsTr("Command bar"); option: "mode"; options: win.modes }
@@ -667,13 +697,14 @@ ApplicationWindow {
         Rectangle {
             visible: win.hasChat && backend.reply.length>0
             width: Math.min(440,answer.implicitWidth+32)
-            height: Math.min(126,answer.implicitHeight)+22
+            height: Math.min(126,answer.implicitHeight)+22+(moreText.visible ? 22 : 0)
             radius: 18; topLeftRadius: 4
             color: win.plum
             border.color: Qt.alpha(win.violet,0.42)
             Item {
                 anchors.fill: parent
                 anchors.margins: 11
+                anchors.bottomMargin: moreText.visible ? 33 : 11
                 clip: true
                 Copy {
                     id: answer
@@ -688,6 +719,16 @@ ApplicationWindow {
                     wrapMode: Text.Wrap
                     lineHeight: 1.08
                 }
+            }
+            Copy {
+                id: moreText
+                visible: answer.implicitHeight > 126 && (win.idle || backend.watching) && backend.recent.length > 0
+                anchors.left: parent.left; anchors.leftMargin: 16
+                anchors.bottom: parent.bottom; anchors.bottomMargin: 9
+                text: backend.interfaceKey + "  →  " + qsTr("Recent")
+                color: win.violet
+                font.pixelSize: 12
+                font.weight: Font.DemiBold
             }
         }
     }
@@ -713,37 +754,169 @@ ApplicationWindow {
             }
             ColumnLayout {
                 visible: backend.panel
-                spacing: 10
+                spacing: 8
                 Layout.fillWidth: true
                 Line {}
-                Choice { label: qsTr("Live session"); option: "liveMode"; options: win.liveModes }
-                Choice { label: qsTr("Live model"); option: "liveEngine"; options: win.liveEngines }
-                Choice { label: qsTr("Share"); option: "scope"; options: [qsTr("Active window"),qsTr("Display")] }
-                Choice { label: qsTr("Reply text"); option: "textSize"; options: [qsTr("Small"),qsTr("Medium"),qsTr("Large")] }
-                Choice { label: qsTr("Show my words"); option: "captions"; options: [qsTr("Off"),qsTr("On")]; values: [false,true] }
-                Choice { label: qsTr("Bar position"); option: "top"; options: [qsTr("Bottom"),qsTr("Top")]; values: [false,true] }
-                Tip {
-                    text: backend.prefs.liveMode===0 || backend.paused ? qsTr("Only text goes to Codex. The microphone runs locally.") :
-                          backend.prefs.liveMode===1 ? qsTr("Glide sees the selected view and shows guidance.") :
-                          qsTr("Glide sees the selected view. Glide can click, type and use shortcuts without asking.")
-                }
-                TextField {
-                    id: liveInput
-                    objectName: "liveInput"
+                ScrollView {
+                    id: liveSettings
+                    visible: !win.showRecent
                     Layout.fillWidth: true
-                    implicitHeight: 42
-                    leftPadding: 12
-                    font.pixelSize: 15
-                    color: win.fg
-                    maximumLength: 2000
-                    background: Rectangle { color: win.subtle; radius: 12; border.color: win.outline }
-                    Copy {
-                        anchors.verticalCenter: parent.verticalCenter; x: 12
-                        visible: !liveInput.text && !liveInput.preeditText
-                        text: qsTr("Type a follow-up and press Enter")
-                        color: win.muted
+                    Layout.preferredHeight: Math.min(controls.implicitHeight, Math.max(180, Screen.height-218))
+                    contentWidth: availableWidth
+                    contentHeight: controls.implicitHeight
+                    clip: true
+                    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                    ColumnLayout {
+                        id: controls
+                        width: liveSettings.availableWidth - (liveSettings.contentHeight>liveSettings.height ? 10 : 0)
+                        spacing: 4
+                        Choice { label: qsTr("Live session"); option: "liveMode"; options: win.liveModes }
+                        Choice { label: qsTr("Live model"); option: "liveEngine"; options: win.liveEngines; values: [0,3,1,2] }
+                        Choice { label: qsTr("Share"); option: "scope"; options: [qsTr("Active window"),qsTr("Display")] }
+                        Choice { label: qsTr("Reply text"); option: "textSize"; options: [qsTr("Small"),qsTr("Medium"),qsTr("Large")] }
+                        Choice { label: qsTr("Show my words"); option: "captions"; options: [qsTr("Off"),qsTr("On")]; values: [false,true] }
+                        PauseChoice {}
+                        HideChoice {}
+                        Choice { label: qsTr("Bar position"); option: "top"; options: [qsTr("Bottom"),qsTr("Top")]; values: [false,true] }
+                        Tip {
+                            text: backend.prefs.liveMode===0 || backend.paused ? qsTr("Only text goes to Codex. The microphone runs locally.") :
+                                  backend.prefs.liveMode===1 ? qsTr("Glide sees the selected view and shows guidance.") :
+                                  qsTr("Glide sees the selected view. Glide can click, type and use shortcuts without asking.")
+                        }
                     }
-                    onAccepted: if (text.trim()) { backend.liveText(text); clear() }
+                }
+                ColumnLayout {
+                    visible: win.showRecent
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: liveSettings.Layout.preferredHeight
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Copy {
+                            text: qsTr("Recent") + "  ·  " + qsTr("This session only")
+                            font.weight: Font.DemiBold
+                            Layout.fillWidth: true
+                            color: win.violet
+                        }
+                        Tool {
+                            text: qsTr("Forget"); symbol: false
+                            hint: qsTr("Clear recent requests, replies and conversation memory")
+                            onClicked: { liveInput.resetDraft(); backend.forgetSessionText() }
+                        }
+                    }
+                    ListView {
+                        id: recentList
+                        objectName: "recentList"
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        clip: true
+                        spacing: 8
+                        model: backend.recent
+                        ScrollBar.vertical: ScrollBar {}
+                        Copy {
+                            anchors.centerIn: parent
+                            visible: recentList.count===0
+                            color: win.muted
+                            text: qsTr("No recent replies.")
+                        }
+                        delegate: Rectangle {
+                            id: entry
+                            required property int index
+                            required property var modelData
+                            width: recentList.width - 12
+                            height: exchange.implicitHeight + 20
+                            radius: 14
+                            color: win.subtle
+                            ColumnLayout {
+                                id: exchange
+                                x: 12; y: 10
+                                width: parent.width - 24
+                                spacing: 6
+                                RowLayout {
+                                    Copy {
+                                        Layout.fillWidth: true
+                                        text: entry.modelData.prompt
+                                        elide: Text.ElideRight
+                                        font.weight: Font.DemiBold
+                                    }
+                                    Tool {
+                                        text: qsTr("Edit"); symbol: false; side: 28
+                                        hint: qsTr("Edit this request before sending it again")
+                                        onClicked: {
+                                            liveInput.positionInHistory = entry.index
+                                            liveInput.edit(entry.modelData.prompt)
+                                        }
+                                    }
+                                    Tool {
+                                        text: copied.running ? qsTr("Copied") : qsTr("Copy")
+                                        symbol: false; side: 28
+                                        hint: qsTr("Copy the full reply")
+                                        onClicked: {
+                                            fullText.selectAll()
+                                            fullText.copy()
+                                            fullText.deselect()
+                                            copied.restart()
+                                        }
+                                        Timer { id: copied; interval: 1400 }
+                                    }
+                                }
+                                TextEdit {
+                                    id: fullText
+                                    Layout.fillWidth: true
+                                    text: entry.modelData.answer
+                                    textFormat: TextEdit.PlainText
+                                    color: win.violet
+                                    readOnly: true
+                                    selectByMouse: true
+                                    wrapMode: TextEdit.Wrap
+                                    font.pixelSize: 15
+                                }
+                            }
+                        }
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    TextField {
+                        id: liveInput
+                        objectName: "liveInput"
+                        Layout.fillWidth: true
+                        implicitHeight: 42
+                        leftPadding: 12
+                        font.pixelSize: 15
+                        color: win.fg
+                        maximumLength: 2000
+                        property int positionInHistory: -1
+                        property string draft: ""
+                        function resetDraft() { clear(); draft = ""; positionInHistory = -1 }
+                        function edit(words) {
+                            text = words
+                            forceActiveFocus()
+                            cursorPosition = text.length
+                        }
+                        function browse(delta) {
+                            const next = positionInHistory + delta
+                            if (next < -1 || next >= backend.recent.length) return
+                            if (positionInHistory === -1) draft = text
+                            positionInHistory = next
+                            edit(next === -1 ? draft : backend.recent[next].prompt)
+                        }
+                        Keys.onUpPressed: browse(1)
+                        Keys.onDownPressed: browse(-1)
+                        background: Rectangle { color: win.subtle; radius: 12; border.color: liveInput.activeFocus ? win.accent : win.outline }
+                        Copy {
+                            anchors.verticalCenter: parent.verticalCenter; x: 12
+                            visible: !liveInput.text && !liveInput.preeditText
+                            text: qsTr("Type a follow-up and press Enter") + (backend.recent.length ? "   ·   ↑ " + qsTr("Edit") : "")
+                            color: win.muted
+                        }
+                        onAccepted: if (text.trim()) backend.liveText(text)
+                    }
+                    Tool {
+                        text: win.showRecent ? qsTr("Settings") : qsTr("Recent")
+                        symbol: false; side: 38
+                        hint: text + "   Ctrl + H"
+                        onClicked: { win.showRecent = !win.showRecent; liveInput.forceActiveFocus() }
+                    }
                 }
                 RowLayout {
                     Layout.fillWidth: true

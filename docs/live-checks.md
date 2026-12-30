@@ -1,3 +1,22 @@
+# Glide 0.9
+
+## Choosing the default model
+
+Both models used Low reasoning and requested priority processing through Codex. Each received the same four command examples and four generated images. Each identified all four intents and located all four buttons. Terra Fast remains the default. The table shows median time to a complete decision and total input plus output tokens across each set of four requests, including cached input.
+
+| Test | Terra Fast | Sol Fast |
+| --- | ---: | ---: |
+| Text intent | 1.19 s · 2,104 tokens | 2.07 s · 2,144 tokens |
+| Visual target | 1.54 s · 8,736 tokens | 2.01 s · 8,832 tokens |
+
+These requests measured network and model time. They did not capture personal screens or audio or operate any apps. Token totals do not measure the percentage of a five-hour allowance. Different prompts, service load and connection quality can change the result. Four separate text-only Terra Fast checks after a simulated scroll identified a small reverse, a small continuation, a reversal and a question that needed screen context.
+
+## Desktop and voice checks
+
+On the installed build, synthetic speech through Silero and Parakeet triggered five scrolls and then five more, starting 0.471 and 0.599 seconds after the last audible blocks. The second sequence had intervals of 1.010, 1.000, 1.000 and 1.000 seconds. Quick mode responded to a short scroll request in 0.434 seconds. Patient mode kept “scroll down” and “five times” together across a 600 ms gap. The first of five events arrived 0.952 seconds after the last audible block. These are individual samples with different wording. They exclude physical microphone buffering.
+
+The isolated Wayland tests used a GTK target, disposable Chrome tabs, simulated Hyprland state and a local model fixture. They covered interruption, direction changes, recall without action replay, editing via the Up key and a window change before a correction. After a confirmation disappeared, clicking at the old Clear text position reached the app without moving the pointer. The two model comparisons above were separate online checks.
+
 # Glide 0.8 conversational controls
 
 The optional `glide_speed --intents` check sent four fixed text examples to the signed-in Terra Fast model. It classified a request to lose the current tab, a request to close the whole browser window and a small scroll correctly. It passed a how-to question back to the normal assistant. These four decisions took 3.12, 2.22, 2.01 and 1.40 seconds respectively. The model received no screen or microphone data and did not operate an app in this check.

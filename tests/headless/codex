@@ -29,8 +29,18 @@ for l in sys.stdin:
         if "intent" in p.get("outputSchema",{}).get("properties",{}):
             assert len(p["input"])==1 and p["input"][0]["type"]=="text" and turns==0
             request=json.loads(p["input"][0]["text"])
-            assert set(request)=={"utterance","appClass"}
             utterance=request["utterance"]
+            if "previousNavigation" in request:
+                assert set(request)=={"utterance","appClass","previousNavigation"}
+                assert request["previousNavigation"]=="scroll_down"
+                assert utterance=="we overshot it back up a touch"
+                allowed=p["outputSchema"]["properties"]["intent"]["enum"]
+                assert set(allowed)=={"same","reverse","small_same","small_reverse","screen","clarify"}
+                with open(os.environ["XDG_RUNTIME_DIR"]+"/adjustments","a") as out: print(utterance,file=out)
+                event("item/completed",item=dict(type="agentMessage",text=json.dumps(dict(intent="small_reverse"))))
+                event("turn/completed",turn=dict(status="completed"))
+                continue
+            assert set(request)=={"utterance","appClass"}
             with open(os.environ["XDG_RUNTIME_DIR"]+"/intents","a") as out: print(utterance,file=out)
             intent={"this window has served its purpose please put it away":"close_window",
                     "let me see the rest of this feed five times":"scroll_down",

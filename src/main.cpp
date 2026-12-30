@@ -118,6 +118,8 @@ int main(int argc, char *argv[]) {
         backend.transcript = "Where do I change the font size?";
         backend.reply =
             "Open Settings and choose Appearance. The font size control is just below the theme picker.";
+        backend.recent = {QVariantMap{{"prompt", backend.transcript}, {"answer", backend.reply}},
+                          QVariantMap{{"prompt", "A little further down, please."}, {"answer", "Scrolled down"}}};
         backend.watching = true;
         emit backend.changed();
     }
