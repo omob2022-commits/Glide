@@ -26,6 +26,15 @@ for l in sys.stdin:
         result=dict(thread=dict(id='test'),model=p['model'],isolatedDynamicTools=True)
     emit(id=i,result=result)
     if m=='turn/start':
+        if 'outputSchema' not in p:
+            assert len(p["input"])==1
+            context=json.loads(p["input"][0]["text"])
+            assert context["goal"]=="make that shorter"
+            assert context["answerToRevise"]["answer"]=="The first is red and the second is blue."
+            open(os.environ["XDG_RUNTIME_DIR"]+"/revision","w").close()
+            event("item/completed",item=dict(type="agentMessage",text="Red, then blue."))
+            event("turn/completed",turn=dict(status="completed"))
+            continue
         if "intent" in p.get("outputSchema",{}).get("properties",{}):
             assert len(p["input"])==1 and p["input"][0]["type"]=="text" and turns==0
             request=json.loads(p["input"][0]["text"])
@@ -61,7 +70,17 @@ for l in sys.stdin:
             with open(root+"/live-turns","a") as out:
                 print(context["goal"],context["following"],len(context["conversation"]),file=out)
             msg="Now choose the second tab." if context["following"] else "Open the panel."
-            if context["goal"] in ("hit the corner button", "hit under the transcript", "hit under the reply"):
+            if context["goal"]=="what colors are there":
+                assert context["recentDirections"]=={"scroll":"scroll_down","zoom":"zoom_in"}
+                action=dict(action="done",value="",message="The first is red and the second is blue.",
+                            review=False,x=0,y=0,watch=False,final=True)
+            elif context["goal"] in ("click the middle","the one below that"):
+                if context["goal"]=="the one below that":
+                    assert context["lastPointer"]=={"action":"click","x":512,"y":288}
+                    open(root+"/relative-target","w").close()
+                action=dict(action="click",value="",message="",review=False,x=512,
+                            y=288 if context["goal"]=="click the middle" else 361,watch=False,final=True)
+            elif context["goal"] in ("hit the corner button", "hit under the transcript", "hit under the reply"):
                 import base64
                 x,y={"hit the corner button": (936,66), "hit under the transcript": (936,110),
                      "hit under the reply": (600,155)}[context["goal"]]

@@ -136,6 +136,22 @@ SpokenRequest SpokenRequest::parse(const QString &text) {
             result.invalid = true;
     }
     s = s.simplified();
+    // Bare counts refer to navigation only. Never interpret "another two"
+    // as permission to click twice, undo twice or create more tabs.
+    static const QRegularExpression extra("^(?:another (" + number + ")|(" + number +
+                                          ") more)(?: (steps?|tabs?|videos?|pages?|notches?))?$");
+    const auto more = extra.match(s);
+    if (more.hasMatch()) {
+        const auto noun = more.captured(3);
+        if (noun.startsWith("tab"))
+            result.topic = "tabs";
+        else if (noun.startsWith("video"))
+            result.topic = "arrows";
+        else if (noun.startsWith("page"))
+            result.topic = "pages";
+        s = more.captured(1) + more.captured(2) + " more times";
+        result.adjustment = Further;
+    }
     // Interpret counted nouns such as "five clicks here" as one repeated input.
     auto noun = counted.match(s);
     if (noun.hasMatch()) {
@@ -178,6 +194,37 @@ SpokenRequest SpokenRequest::parse(const QString &text) {
     static const QRegularExpression again(
         R"(^(?:(?:do|repeat) (?:it|that|this|the same(?: thing)?|the last (?:one|action|command))|again|repeat|same again|one more|more|do it again|do that again|keep going)(?: again)?$)");
     result.again = again.match(s).hasMatch() || (result.scheduled && s.isEmpty());
+    static const QRegularExpression resume(
+        R"(^(?:(?:go |get )?back to |keep |continue |resume |repeat (?:the )?|do (?:the )?|reverse (?:the )?|undo (?:the )?)(?:that |the )?(scroll(?:ing)?|swiping|zoom(?:ing)?|volume(?: change)?|switching tabs|tab switching|changing tabs|paging|skipping videos|video navigation)(?: again| like before| as before| in the same direction| (?:in )?the other (?:way|direction))?$)");
+    const auto named = resume.match(s);
+    if (named.hasMatch()) {
+        const auto kind = named.captured(1);
+        if (kind.contains("tab"))
+            result.topic = "tabs";
+        else if (kind.contains("video"))
+            result.topic = "arrows";
+        else if (kind.startsWith("zoom"))
+            result.topic = "zoom";
+        else if (kind.startsWith("volume"))
+            result.topic = "volume";
+        else
+            result.topic = kind == "paging" ? "pages" : "scroll";
+        result.adjustment =
+            s.startsWith("reverse") || s.startsWith("undo") || s.contains("other ") ? Reverse : Further;
+        result.again = true;
+    }
+    static const QRegularExpression distance(
+        R"(^(?:(?:go|move|scroll|take me) )?(?:a lot|much|way|quite a bit|a good bit) (?:more|further|farther)(?: (?:in )?the other way)?$)");
+    if (distance.match(s).hasMatch()) {
+        result.topic = "scroll";
+        result.larger = true;
+        result.adjustment = s.endsWith("other way") ? Reverse : Further;
+        result.again = true;
+    }
+    if (s == "next" || s == "next one" || s == "previous" || s == "previous one") {
+        result.adjustment = s.startsWith("next") ? Down : Up;
+        result.again = true;
+    }
     // Directional corrections require a matching previous navigation operation.
     // "A bit more" after a click must never click again.
     static const QRegularExpression direction(
@@ -210,7 +257,8 @@ Action SpokenRequest::followUp(Action last) const {
     last.repetitions = 1;
     if (last.name == "scroll") {
         const int steps = last.value.toInt();
-        last.value = QString::number((positive(steps > 0) ? 1 : -1) * (small ? 1 : qAbs(steps)));
+        const int distance = small ? 1 : larger ? qMin(8, qAbs(steps) * 2) : qAbs(steps);
+        last.value = QString::number((positive(steps > 0) ? 1 : -1) * distance);
         return last;
     }
     if (last.name == "volume" && last.value.startsWith("5%")) {
@@ -231,7 +279,8 @@ Action SpokenRequest::followUp(Action last) const {
     for (auto it = pairs.cbegin(); it != pairs.cend(); ++it) {
         if (last.value != it.key() && last.value != it.value())
             continue;
-        if ((adjustment == Up || adjustment == Down) && it.key() != "Up" && it.key() != "Page_Up")
+        if ((adjustment == Up || adjustment == Down) && it.key() != "Up" && it.key() != "Page_Up" &&
+            !command.startsWith("next") && !command.startsWith("previous"))
             return {};
         last.value = positive(last.value == it.value()) ? it.value() : it.key();
         return last;
@@ -297,9 +346,34 @@ QString navigationLabel(const Action &a) {
         return a.value.endsWith('+') ? "volume_up" : "volume_down";
     if (a.name != "key")
         return {};
-    for (const auto key : {"arrow_up", "arrow_down", "arrow_left", "arrow_right", "page_up", "page_down",
-                           "zoom_in", "zoom_out", "next_tab", "previous_tab", "back", "forward"})
+    for (const auto key : {"arrow_up", "arrow_down", "arrow_left", "arrow_right", "page_up", "page_down", "zoom_in",
+                           "zoom_out", "next_tab", "previous_tab", "back", "forward"})
         if (keys.value(key) == a.value)
             return key;
     return {};
+}
+
+QString navigationTopic(const Action &a) {
+    const auto label = navigationLabel(a);
+    if (label.startsWith("scroll_"))
+        return "scroll";
+    if (label.startsWith("volume_"))
+        return "volume";
+    if (label.startsWith("zoom_"))
+        return "zoom";
+    if (label.startsWith("page_"))
+        return "pages";
+    if (label.startsWith("arrow_"))
+        return "arrows";
+    if (label.endsWith("_tab"))
+        return "tabs";
+    if (label == "back" || label == "forward")
+        return "history";
+    return {};
+}
+
+bool answerFollowUp(const QString &text) {
+    static const QRegularExpression rewrite(
+        R"(^(?:(?:rephrase|translate|rewrite|summari[sz]e|expand on|simplify|shorten|elaborate on|explain) (?:that|it|your (?:last )?(?:answer|reply|response)|the (?:first|second|third|last) (?:one|option|step|point))|make (?:that|it|your (?:answer|reply)) (?:shorter|simpler|clearer|more detailed|more concise)|say (?:that|it) (?:in|another way)|put (?:that|it) (?:in|into)|give me (?:an example|more detail)|what (?:about|was) the (?:first|second|third|last) (?:one|option|step|point))\b)");
+    return rewrite.match(requestPhrase(text)).hasMatch();
 }

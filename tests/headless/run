@@ -52,6 +52,38 @@ if [[ ${1:-} == --overlay ]]; then
   source "$OLDPWD/tests/headless/overlay"
   exit
 fi
+if [[ ${1:-} == --context ]]; then
+  g="${GLIDE_TEST_BINARY:-$OLDPWD/build/glide}"
+  target >target.log 2>&1 & target=$!
+  "$g" --voice >glide.log 2>&1 & glide=$!
+  sleep 2
+  ask() {
+    "$g" --toggle
+    sleep .5
+    wtype -s 100 "$1" -k Return
+    sleep 1
+  }
+  ask "scroll down"
+  ask "zoom in"
+  ask "what colors are there"
+  ask "keep scrolling twice"
+  test "$(grep -c '^scroll 3' target.log)" = 3
+  ask "make that shorter"
+  test -e revision
+  ask "reverse the zoom"
+  grep -q '^ctrl minus' target.log
+  ask "click the middle"
+  ask "the one below that"
+  test -e relative-target
+  test "$(grep -c clicked target.log)" = 2
+  touch switched
+  ask "resume scrolling"
+  test "$(grep -c '^scroll ' target.log)" = 3
+  "$g" --quit
+  wait "$glide"
+  echo PASS
+  exit
+fi
 if [[ ${1:-} == --natural ]]; then
   source "$OLDPWD/tests/headless/natural"
   exit

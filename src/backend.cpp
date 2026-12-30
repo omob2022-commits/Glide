@@ -261,6 +261,7 @@ void Backend::resetTurn() {
     goal.clear();
     spoken = {};
     priorNavigation.clear();
+    revisingAnswer = false;
     intentStage = IntentStage::Fresh;
     completedInputs = 0;
     groupSize = 1;
@@ -283,6 +284,9 @@ void Backend::interrupt() {
         emit dictated(draft);
 }
 void Backend::stop() {
+    navigation.clear();
+    pointerReference = {};
+    lastAnswer = {};
     hideTimer.stop();
     recent.clear();
     briefReply = false;
@@ -666,9 +670,12 @@ void Backend::send() {
     set("thinking", tr("Thinking…"), goal);
     if (live && frame.isNull()) {
         QJsonObject context{{"goal", goal}, {"preferences", prefs["custom"].toString()}};
-        if (!planner.continuing(true))
+        if (revisingAnswer)
+            context["answerToRevise"] = lastAnswer;
+        else if (!planner.continuing(true))
             context["conversation"] = conversation;
-        planner.ask(QString::fromUtf8(QJsonDocument(context).toJson(QJsonDocument::Compact)), {}, true);
+        planner.ask(QString::fromUtf8(QJsonDocument(context).toJson(QJsonDocument::Compact)), {}, true,
+                    revisingAnswer ? "revision" : "");
         return;
     }
     cursor([this](QPoint pos) {
@@ -690,6 +697,8 @@ void Backend::send() {
                 history.isEmpty() || !planner.continuing(false, scope) ? conversation : QJsonArray{};
             context["guide"] = !control() || following || nonCommand(goal);
             context["following"] = following;
+            if (!following && history.isEmpty() && !desktop)
+                addReferences(context);
             if (spoken.scheduled) {
                 context["repeat"] = QJsonObject{
                     {"count", spoken.count}, {"intervalMs", spoken.intervalMs}, {"operation", spoken.command}};
@@ -965,6 +974,10 @@ void Backend::movePointer(QPoint from, QPoint to, int step, int count) {
                         return;
                     }
                     if (action.name == "point") {
+                        if (live) {
+                            rememberPointer();
+                            note(action.message);
+                        }
                         finish(action.message);
                         return;
                     }
@@ -999,6 +1012,10 @@ void Backend::movePointer(QPoint from, QPoint to, int step, int count) {
         });
 }
 void Backend::next() {
+    if (live && !local && (action.name == "click" || action.name == "double" || action.name == "right"))
+        rememberPointer();
+    else if (live && action.name != "wait")
+        pointerReference = {};
     if (continueSequence())
         return;
     if (live && (local || lastInput || action.name == "close"))

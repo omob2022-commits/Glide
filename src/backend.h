@@ -145,6 +145,26 @@ class Backend : public QObject {
     void interpretIntent(bool verifyClose);
     void intentResult(const QString &name);
     void rememberInput();
+    void rememberPointer();
+    void addReferences(QJsonObject &context) const;
+    void recallNavigation();
+    struct Navigation {
+        Action input;
+        QElapsedTimer when;
+        QString window, app;
+        int pid;
+    };
+    QMap<QString, Navigation> navigation;
+    struct PointerReference {
+        QElapsedTimer when;
+        QString window, app, kind;
+        int pid = 0;
+        QRect bounds, focused;
+        QPoint pos;
+        QSize image;
+    } pointerReference;
+    QJsonObject lastAnswer;
+    bool revisingAnswer = false;
     bool continueSequence();
     enum class IntentStage { Fresh, Reading, CheckingClose, Visual };
     IntentStage intentStage = IntentStage::Fresh;

@@ -530,6 +530,22 @@ private slots:
         for (const auto &name : intentNames())
             QVERIFY2(name == "screen" || name == "clarify" || !intentAction(name).name.isEmpty(), qPrintable(name));
     }
+    void contextualRequests() {
+        const auto more = SpokenRequest::parse("another three");
+        QVERIFY(more.again && !more.invalid);
+        QCOMPARE(more.count, 3);
+        QVERIFY(more.followUp(liveShortcut("click here")).name.isEmpty());
+        const auto scroll = SpokenRequest::parse("Go back to scrolling twice");
+        QCOMPARE(scroll.topic, "scroll");
+        QCOMPARE(scroll.count, 2);
+        QCOMPARE(SpokenRequest::parse("keep switching tabs").topic, "tabs");
+        QCOMPARE(SpokenRequest::parse("reverse the zoom").followUp(intentAction("zoom_in")).value, "Ctrl+minus");
+        QCOMPARE(SpokenRequest::parse("move a lot further").followUp(intentAction("scroll_up")).value, "-6");
+        QVERIFY(answerFollowUp("Could you make that shorter?"));
+        QVERIFY(answerFollowUp("Translate your reply into Hebrew"));
+        QVERIFY(!answerFollowUp("type make that shorter"));
+        QVERIFY(!SpokenRequest::parse("Do not keep scrolling").again);
+    }
     void directionalCorrections() {
         QVERIFY(SpokenRequest::parse("We overshot it, back up a touch").mayAdjust());
         QVERIFY(!SpokenRequest::parse("Click the other direction button").mayAdjust());

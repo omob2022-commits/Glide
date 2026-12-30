@@ -2,7 +2,7 @@
 
 # Glide 0.9
 
-[Public releases](https://github.com/omob2022-commits/Glide/releases) · [Install Glide](GUIDE.md#1-install) · [Set up global keys](GUIDE.md#2-set-up-global-shortcuts) · [Add spoken shortcuts](GUIDE.md#4-add-your-own-spoken-shortcuts)
+[Download v0.9.0](https://github.com/omob2022-commits/Glide/releases/tag/v0.9.0) · [Install Glide](GUIDE.md#1-install) · [Set up global keys](GUIDE.md#2-set-up-global-shortcuts) · [Add spoken shortcuts](GUIDE.md#4-add-your-own-spoken-shortcuts)
 
 A voice-first desktop assistant for Omarchy and Hyprland. Press **Super + Shift + Z** once to start Live. Talk naturally in English and pause for a reply. Glide streams silent text above your work. Start talking again to interrupt. The purple reply and transcript float over the desktop. Only the **Clear text** button accepts clicks. Say **“clear text on screen”** to hide both bubbles locally while keeping your conversation. The shorter “clear text” and `glide --clear` work too.
 
@@ -11,6 +11,10 @@ A voice-first desktop assistant for Omarchy and Hyprland. Press **Super + Shift 
 Glide can see and click controls under its own reply, transcript and **Clear text** button. Name the control or say **“click here”** with the pointer in place. Your own click on **Clear text** still hides the conversation.
 
 ## What’s new in 0.9
+
+- Pick up a task after a detour. Try **“scroll down”**, **“zoom in”**, then **“keep scrolling twice”**. Glide keeps separate directions for each activity.
+- Refer to a recent click or point with **“click the one below that”**. Glide asks the model to find it on the current screen.
+- Say **“make that shorter”** or **“translate your answer into Hebrew”**. Glide can revise its last answer without uploading another screenshot, even after intervening local actions.
 
 - Say **“a little more”**, **“no, the other way twice”** or **“we overshot it, back up a touch”** after navigating. Glide can use your last direction in the same window for up to a minute.
 - To fix a misheard command, press **Super + Shift + G** and **↑**. Edit the words and press **Enter** to send. Use **Recent** or **Ctrl + H** to read or copy full replies.
@@ -145,6 +149,7 @@ pip install --target build/test-voice --no-deps espeakng-loader==0.2.4
 tests/audio/prepare-dialog  # generate test audio with ffmpeg and local eSpeak
 tests/headless/run  # includes spoken browser commands and command bar capture after preparation
 tests/headless/run --overlay  # requires ImageMagick to check pixels behind the bubbles
+tests/headless/run --context  # task changes, relative targets and text revisions
 tests/headless/run --pauses  # synthetic speech with a 600 ms pause
 tests/headless/run --natural  # timed actions, speech fixtures, cancellation and target changes
 build/glide_speed --intents  # four fixed text requests, add --sol-fast for Sol

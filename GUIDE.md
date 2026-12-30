@@ -10,7 +10,13 @@ Glide listens to English speech and shows short replies in purple bubbles over y
 
 Use a current x86-64 Omarchy desktop with Hyprland's Lua configuration and a compatible Codex CLI signed in with ChatGPT. Glide uses GPT-6.1 Terra Fast for Live by default. Other Live choices are GPT-6.2 Sol Fast, GPT-6.3 Astra Fast and standard Astra. The optional command bar uses standard Astra. Check your account with `codex login status`. If needed, run `codex login` and choose ChatGPT. Your plan must have access to the model.
 
-If you have the 0.9 source archive, extract it and open its directory. For published versions, choose a source archive from [GitHub Releases](https://github.com/omob2022-commits/Glide/releases). The Recent panel, speech pause settings and Sol Fast require version 0.9 or later.
+Download [Glide 0.9.0](https://github.com/omob2022-commits/Glide/releases/download/v0.9.0/glide-0.9.0.tar.gz) and extract it, or clone the release.
+
+```sh
+git clone --branch v0.9.0 --depth 1 https://github.com/omob2022-commits/Glide.git
+cd Glide
+```
+
 
 Run the following from the extracted or cloned source directory. These Arch package names match the tested installation. Skip packages you already have. The speech library needs the streaming Silero functions available in whisper-cpp 1.9.5.
 
@@ -64,6 +70,20 @@ Run `hyprctl reload` and then `hyprctl configerrors`. The second command should 
 | “Pause sharing” | Continue in text-only mode and clear the current conversation context |
 | “Resume sharing” | Restore the configured sharing mode |
 | “End session” | Stop Live and discard the session context |
+
+### Follow up without starting over
+
+| After saying | Try saying |
+| --- | --- |
+| “Scroll down” then “zoom in” | “Keep scrolling twice” or “reverse the zoom” |
+| “Next tab” | “Another three” or “previous one” |
+| “Scroll up” | “Go much further” or “just a bit more” |
+| “Click the middle button” | “Click the one below that” |
+| “Explain these options” | “Explain the second one” or “make that shorter” |
+
+In Control, Glide remembers the last direction per navigation activity for up to a minute. Named follow-ups check the original window. A fresh visual request can include those direction labels and the position of a click or point from the past 30 seconds in the same window and geometry. The model uses the latest view to locate a relative target. Moving content or changing tabs can make an old position ambiguous.
+
+For a reply revision, Glide sends the current request and the earlier question and answer through text chat. This step cannot operate the desktop. Use **Recent → Forget** to clear these references. Ending Live or changing the sharing scope also clears them.
 
 ### Fix a request or recover a reply
 

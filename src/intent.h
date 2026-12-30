@@ -10,6 +10,8 @@ struct SpokenRequest {
     enum Adjustment { None, Further, Reverse, Up, Down };
     Adjustment adjustment = None;
     bool small = false;
+    QString topic;
+    bool larger = false;
     static SpokenRequest parse(const QString &text);
     Action followUp(Action last) const;
     bool mayAdjust() const;
@@ -19,6 +21,8 @@ struct SpokenRequest {
 
 QStringList intentNames();
 QString navigationLabel(const Action &action);
+QString navigationTopic(const Action &action);
+bool answerFollowUp(const QString &text);
 Action intentAction(const QString &name);
 bool canRepeat(const Action &action);
 bool nonCommand(const QString &text);

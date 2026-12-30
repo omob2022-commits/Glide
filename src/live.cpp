@@ -186,6 +186,9 @@ void Backend::rememberExchange() {
 }
 
 void Backend::forgetSessionText() {
+    navigation.clear();
+    pointerReference = {};
+    lastAnswer = {};
     hideTimer.stop();
     remembered = {};
     rememberedApp.clear();
@@ -268,6 +271,8 @@ void Backend::mute() {
     if (!live)
         return;
     muted = !muted;
+    navigation.clear();
+    pointerReference = {};
     rememberedAt.invalidate();
     cleared = false;
     cancelTurn();
@@ -367,8 +372,30 @@ void Backend::liveText(QString text) {
     briefReply = false;
     goal = transcript;
     steps = 0;
+    // A request about the answer doesn't need a fresh screenshot, even in
+    // Control. The text-only planner cannot emit desktop inputs.
+    if (!lastAnswer.isEmpty() && answerFollowUp(goal)) {
+        revisingAnswer = true;
+        frame = {};
+        if (navigationLabel(remembered).isEmpty())
+            rememberedAt.invalidate();
+        liveAsk();
+        return;
+    }
     if (control()) {
         spoken = SpokenRequest::parse(goal);
+        // An ordinal may refer to a list on screen. Only resolve it locally
+        // when the last input moved through an ordered set.
+        if (spoken.again && (spoken.command.startsWith("next") || spoken.command.startsWith("previous"))) {
+            const auto topic = navigationTopic(remembered);
+            if (!rememberedAt.isValid() || rememberedAt.elapsed() > 60000 ||
+                (topic != "tabs" && topic != "arrows" && topic != "pages" && topic != "history")) {
+                spoken.again = false;
+                spoken.adjustment = SpokenRequest::None;
+            }
+        }
+        if (!spoken.topic.isEmpty() && !spoken.invalid)
+            recallNavigation();
         // Reuse a successful interpretation with new timing. startDirect
         // still checks that this is the original window.
         if (rememberedAt.isValid() && rememberedAt.elapsed() <= 60000 && !rememberedPhrase.isEmpty() &&
@@ -376,7 +403,7 @@ void Backend::liveText(QString text) {
             spoken.again = true;
         if (rememberedAt.isValid() && rememberedAt.elapsed() <= 60000 && spoken.mayAdjust())
             priorNavigation = navigationLabel(remembered);
-        if (!spoken.again)
+        if (!spoken.again && (!nonCommand(goal) || navigationLabel(remembered).isEmpty()))
             rememberedAt.invalidate();
         if (spoken.invalid) {
             finish(tr("How many times and how far apart? Try “five times, one second apart”."));
@@ -408,7 +435,7 @@ void Backend::liveAsk() {
         finish(tr("Codex is unavailable."));
         return;
     }
-    if (!canSee()) {
+    if (!canSee() || revisingAnswer) {
         frame = {};
         send();
         return;
@@ -459,6 +486,8 @@ void Backend::liveAsk() {
 void Backend::liveResult(const QJsonObject &answer) {
     if (!action.message.isEmpty()) {
         reply = action.message;
+        if (!following && history.isEmpty())
+            lastAnswer = QJsonObject{{"question", goal.left(800)}, {"answer", reply}};
         note(reply);
     }
     if (answer["watch"].toBool() && canSee() && !frame.isNull()) {
@@ -549,6 +578,14 @@ void Backend::rememberInput() {
         rememberedPhrase = local && intentStage == IntentStage::Visual ? spoken.command : QString();
     remembered.repetitions = groupSize;
     remembered.message.clear();
+    const auto topic = navigationTopic(remembered);
+    if (!topic.isEmpty()) {
+        Navigation entry{remembered, {}, target, app, targetPid};
+        entry.when.start();
+        navigation.insert(topic, entry);
+        if (topic == "arrows" && app.contains("tiktok.com", Qt::CaseInsensitive))
+            navigation.insert("scroll", entry);
+    }
     rememberedTarget = target;
     rememberedPid = targetPid;
     rememberedApp = app;
@@ -560,6 +597,42 @@ void Backend::rememberInput() {
         rememberedCursor = initialCursor;
     }
     rememberedAt.start();
+}
+
+void Backend::recallNavigation() {
+    // A named follow-up must never fall through to an unrelated last input.
+    rememberedAt.invalidate();
+    rememberedPhrase.clear();
+    const auto it = navigation.constFind(spoken.topic);
+    if (it == navigation.cend() || it->when.elapsed() > 60000)
+        return;
+    remembered = it->input;
+    rememberedAt = it->when;
+    rememberedTarget = it->window;
+    rememberedPid = it->pid;
+    rememberedApp = it->app;
+    // startDirect rechecks the window before sending any input.
+}
+
+void Backend::rememberPointer() {
+    if (desktop || frame.isNull())
+        return;
+    pointerReference = {{}, target, app, action.name, targetPid, bounds, focusedRect, action.pos, frame.size()};
+    pointerReference.when.start();
+}
+
+void Backend::addReferences(QJsonObject &context) const {
+    QJsonObject labels;
+    for (auto it = navigation.cbegin(); it != navigation.cend(); ++it) {
+        if (it->when.elapsed() <= 60000 && it->window == target && it->pid == targetPid && it->app == app)
+            labels[it.key()] = navigationLabel(it->input);
+    }
+    if (!labels.isEmpty())
+        context["recentDirections"] = labels;
+    const auto &p = pointerReference;
+    if (p.when.isValid() && p.when.elapsed() <= 30000 && p.window == target && p.pid == targetPid &&
+        p.app == app && p.bounds == bounds && p.focused == focusedRect && p.image == frame.size())
+        context["lastPointer"] = QJsonObject{{"action", p.kind}, {"x", p.pos.x()}, {"y", p.pos.y()}};
 }
 
 bool Backend::continueSequence() {
